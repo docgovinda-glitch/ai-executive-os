@@ -29,6 +29,8 @@ const settings: Settings = {
   apiKey: "sk-test",
   baseUrl: "",
   maxSteps: 4,
+  customTools: [],
+  shellEnabled: true,
 };
 
 const request: LLMRequest = {

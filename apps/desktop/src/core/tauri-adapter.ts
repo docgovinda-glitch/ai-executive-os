@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import Database from "@tauri-apps/plugin-sql";
-import type { DbPort, FetchLike, FsPort, HttpPort } from "./types";
+import type { DbPort, FetchLike, FsPort, HttpPort, ShellOutput, ShellPort } from "./types";
 import { DEFAULT_SETTINGS, type Settings } from "./types";
 
 /**
@@ -63,6 +63,23 @@ export class TauriHttpPort implements HttpPort {
   async fetch(url: string): Promise<string> {
     const res = await tauriFetch(url, { method: "GET" });
     return await res.text();
+  }
+
+  async request(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body: string }
+  ): Promise<string> {
+    const res = await tauriFetch(url, init);
+    return await res.text();
+  }
+}
+
+export class TauriShellPort implements ShellPort {
+  async run(command: string, timeoutSecs = 30): Promise<ShellOutput> {
+    return invoke<ShellOutput>("sh_run", {
+      command,
+      timeoutSecs,
+    });
   }
 }
 

@@ -10,7 +10,10 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Agent engine** with ReAct-style reasoning (plan → act → observe → iterate), step limits, and stop support
 - **Streaming responses** — replies render live as the model generates them (SSE streaming for OpenAI, Anthropic, and Ollama)
 - **Multi-provider LLM support**: OpenAI, Anthropic, and Ollama (local), with base-URL overrides
-- **Built-in tools**: workspace filesystem (list/read/write/search) and web fetch
+- **Built-in tools**: workspace filesystem (list/read/write/search), shell (sandboxed, 30s timeout), web search (DuckDuckGo), web fetch, and current date/time
+- **Custom HTTP tools**: add any HTTP API as an agent tool with URL/body templates (`{{param}}` placeholders) — plugin-lite extensibility without code
+- **Executive skills**: one-click prompt templates (meeting prep, weekly report, email draft, market research)
+- **Conversation export**: save any chat as Markdown into the workspace
 - **Local-first persistence**: conversations and messages stored in SQLite on the device
 - **Sandboxed workspace**: all file tools are confined to an app-managed workspace directory with path-escape protection
 - **Privacy**: no telemetry, no analytics; settings and keys stay on the device

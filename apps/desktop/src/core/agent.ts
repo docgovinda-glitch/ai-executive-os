@@ -1,5 +1,5 @@
-import { builtinToolDefinitions, executeTool, type ToolPorts } from "./tools";
-import type { ChatMessage, LLMProvider } from "./types";
+import { allToolDefinitions, executeTool, type ToolPorts } from "./tools";
+import type { ChatMessage, CustomTool, LLMProvider } from "./types";
 
 export interface AgentStep {
   thought: string;
@@ -66,11 +66,17 @@ export async function runAgent(
   provider: LLMProvider,
   history: ChatMessage[],
   ports: ToolPorts,
-  options: { maxSteps?: number; callbacks?: AgentCallbacks } = {}
+  options: {
+    maxSteps?: number;
+    callbacks?: AgentCallbacks;
+    customTools?: CustomTool[];
+    shellEnabled?: boolean;
+  } = {}
 ): Promise<AgentRunResult> {
   const maxSteps = options.maxSteps ?? 8;
   const callbacks = options.callbacks ?? {};
-  const tools = builtinToolDefinitions();
+  const customTools = options.customTools ?? [];
+  const tools = allToolDefinitions(customTools, options.shellEnabled ?? true);
   const steps: AgentStep[] = [];
   const messages: ChatMessage[] = [...history];
 
@@ -98,7 +104,7 @@ export async function runAgent(
       observation: null,
     };
     if (parsed.tool) {
-      const result = await executeTool(parsed.tool, parsed.args, ports);
+      const result = await executeTool(parsed.tool, parsed.args, ports, customTools);
       step.observation = result.ok ? result.output : `Tool error: ${result.output}`;
       messages.push({ role: "assistant", content: raw });
       messages.push({ role: "tool", content: step.observation });

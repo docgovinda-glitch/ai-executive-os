@@ -1,12 +1,75 @@
-import type { FsPort, HttpPort, ToolDefinition, ToolResult } from "./types";
+import type {
+  Clock,
+  CustomTool,
+  FsPort,
+  HttpPort,
+  ShellPort,
+  ToolDefinition,
+  ToolResult,
+  WebSearchResult,
+} from "./types";
 
 export interface ToolPorts {
   fs: FsPort;
   http: HttpPort;
+  shell: ShellPort;
+  clock: Clock;
 }
 
-export function builtinToolDefinitions(): ToolDefinition[] {
-  return [
+const shellTool: ToolDefinition = {
+  name: "shell",
+  description:
+    "Run a shell command inside the workspace directory and return stdout, stderr, and the exit code. Use for calculations, data processing, git, or anything the file tools cannot do. Commands have a 30s timeout.",
+  parameters: {
+    type: "object",
+    properties: {
+      command: { type: "string", description: "the shell command to run" },
+    },
+    required: ["command"],
+  },
+};
+
+const datetimeTool: ToolDefinition = {
+  name: "datetime",
+  description:
+    "Get the current local date and time (ISO-8601). Use before any date-dependent reasoning.",
+  parameters: { type: "object", properties: {} },
+};
+
+const webSearchTool: ToolDefinition = {
+  name: "web_search",
+  description:
+    "Search the web and return the top results (title, URL, snippet). Use for research, facts, news, and competitive analysis. Follow up with http_fetch to read a promising result in full.",
+  parameters: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "the search query" },
+    },
+    required: ["query"],
+  },
+};
+
+function customToolDefinition(tool: CustomTool): ToolDefinition {
+  return {
+    name: `custom:${tool.name}`,
+    description: `${tool.description} (custom tool)`,
+    parameters: {
+      type: "object",
+      properties: Object.fromEntries(
+        [...tool.urlTemplate.matchAll(/\{\{(\w+)\}\}/g), ...tool.bodyTemplate.matchAll(/\{\{(\w+)\}\}/g)].map(
+          (m) => [m[1], { type: "string", description: `value for ${m[1]}` }]
+        )
+      ),
+      required: [],
+    },
+  };
+}
+
+export function allToolDefinitions(
+  customTools: CustomTool[],
+  shellEnabled: boolean
+): ToolDefinition[] {
+  const defs: ToolDefinition[] = [
     {
       name: "fs_list",
       description: "List files in the user's AI Executive OS workspace directory.",
@@ -27,7 +90,8 @@ export function builtinToolDefinitions(): ToolDefinition[] {
     },
     {
       name: "fs_write",
-      description: "Create or overwrite a text file in the workspace. Parent folders are created automatically.",
+      description:
+        "Create or overwrite a text file in the workspace. Parent folders are created automatically.",
       parameters: {
         type: "object",
         properties: {
@@ -39,11 +103,12 @@ export function builtinToolDefinitions(): ToolDefinition[] {
     },
     {
       name: "fs_search",
-      description: "Search all text files under a workspace folder for a case-insensitive substring. Returns matching file paths.",
+      description:
+        "Search all text files under a workspace folder for a case-insensitive substring. Returns matching file paths.",
       parameters: {
         type: "object",
         properties: {
-          path: { type: "string", description: "relative folder to search, '.' for whole workspace" },
+          path: { type: "string", description: "relative folder, '.' for whole workspace" },
           query: { type: "string", description: "text to find" },
         },
         required: ["path", "query"],
@@ -58,13 +123,80 @@ export function builtinToolDefinitions(): ToolDefinition[] {
         required: ["url"],
       },
     },
+    webSearchTool,
+    datetimeTool,
   ];
+  if (shellEnabled) defs.push(shellTool);
+  for (const t of customTools) defs.push(customToolDefinition(t));
+  return defs;
+}
+
+export function builtinToolDefinitions(): ToolDefinition[] {
+  return allToolDefinitions([], true);
+}
+
+export function substituteTemplate(
+  template: string,
+  args: Record<string, unknown>
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (whole, key) =>
+    key in args ? String(args[key]) : whole
+  );
+}
+
+export function parseDuckDuckGoResults(html: string, maxResults = 6): WebSearchResult[] {
+  const results: WebSearchResult[] = [];
+  const linkRe = /<a[^>]+class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  const snippetRe = /<td[^>]*class="result-snippet"[^>]*>([\s\S]*?)<\/td>/g;
+  const links: { url: string; title: string }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = linkRe.exec(html)) !== null) {
+    links.push({ url: decodeDdgUrl(m[1]), title: stripTags(m[2]) });
+  }
+  const snippets: string[] = [];
+  while ((m = snippetRe.exec(html)) !== null) {
+    snippets.push(stripTags(m[1]));
+  }
+  for (let i = 0; i < Math.min(links.length, maxResults); i++) {
+    results.push({
+      title: links[i].title,
+      url: links[i].url,
+      snippet: snippets[i] ?? "",
+    });
+  }
+  return results.filter((r) => r.title || r.url);
+}
+
+function decodeDdgUrl(url: string): string {
+  const match = url.match(/uddg=([^&]+)/);
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return url;
+    }
+  }
+  return url;
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
-  ports: ToolPorts
+  ports: ToolPorts,
+  customTools: CustomTool[] = []
 ): Promise<ToolResult> {
   try {
     switch (name) {
@@ -89,8 +221,57 @@ export async function executeTool(
         const body = await ports.http.fetch(url);
         return { ok: true, output: body.slice(0, 20000) };
       }
-      default:
+      case "web_search": {
+        const query = str(args.query);
+        if (!query) return { ok: false, output: "Query is required." };
+        const html = await ports.http.request(
+          `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
+          { method: "POST", headers: {}, body: "" }
+        );
+        const results = parseDuckDuckGoResults(html);
+        if (results.length === 0) {
+          return { ok: true, output: "No results found." };
+        }
+        return {
+          ok: true,
+          output: results
+            .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`)
+            .join("\n"),
+        };
+      }
+      case "datetime":
+        return { ok: true, output: ports.clock() };
+      case "shell": {
+        const command = str(args.command);
+        if (!command) return { ok: false, output: "Command is required." };
+        const out = await ports.shell.run(command, 30);
+        const parts = [
+          `exit_code: ${out.exit_code ?? "killed"}`,
+          `stdout:\n${out.stdout.slice(0, 10000) || "(empty)"}`,
+          `stderr:\n${out.stderr.slice(0, 4000) || "(empty)"}`,
+        ];
+        if (out.timed_out) parts.push("(timed out)");
+        return { ok: out.exit_code === 0, output: parts.join("\n") };
+      }
+      default: {
+        if (name.startsWith("custom:")) {
+          const toolName = name.slice("custom:".length);
+          const tool = customTools.find((t) => t.name === toolName);
+          if (!tool) return { ok: false, output: `Unknown custom tool: ${toolName}` };
+          const url = substituteTemplate(tool.urlTemplate, args);
+          if (!/^https?:\/\//.test(url)) {
+            return { ok: false, output: "Custom tool URL must be http(s)." };
+          }
+          const body = substituteTemplate(tool.bodyTemplate, args);
+          const response = await ports.http.request(url, {
+            method: tool.method,
+            headers: tool.headers,
+            body: tool.method === "POST" ? body : "",
+          });
+          return { ok: true, output: response.slice(0, 20000) };
+        }
         return { ok: false, output: `Unknown tool: ${name}` };
+      }
     }
   } catch (err) {
     return { ok: false, output: err instanceof Error ? err.message : String(err) };

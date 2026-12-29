@@ -16,7 +16,7 @@ function fakeProvider(responses: string[]): LLMProvider & { calls: ChatMessage[]
   };
 }
 
-function fakePorts(): ToolPorts & { written: Record<string, string> } {
+function fakePorts(): ToolPorts & { written: Record<string, string>; http: { fetch(url: string): Promise<string>; request(url: string): Promise<string> } } {
   const files: Record<string, string> = { "notes.md": "quarterly numbers inside" };
   const written: Record<string, string> = {};
   return {
@@ -44,7 +44,20 @@ function fakePorts(): ToolPorts & { written: Record<string, string> } {
         if (url === "https://example.com") return "<html>hello</html>";
         throw new Error("network error");
       },
+      async request(url: string) {
+        if (url === "https://example.com") return "<html>hello</html>";
+        throw new Error("network error");
+      },
     },
+    shell: {
+      async run(command: string) {
+        if (command === "echo hi") {
+          return { exit_code: 0, stdout: "hi\n", stderr: "", timed_out: false, duration_ms: 1 };
+        }
+        return { exit_code: 1, stdout: "", stderr: "boom", timed_out: false, duration_ms: 1 };
+      },
+    },
+    clock: () => "2026-01-01T00:00:00.000Z",
   };
 }
 

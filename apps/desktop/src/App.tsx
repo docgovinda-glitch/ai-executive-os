@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
 import { createProvider } from "./core/providers";
-import { builtinToolDefinitions } from "./core/tools";
+import { allToolDefinitions } from "./core/tools";
 import {
   addMessage,
   createConversation,
@@ -15,13 +15,16 @@ import {
   SqlitePort,
   TauriFsPort,
   TauriHttpPort,
+  TauriShellPort,
   getDb,
   loadSettings,
   providerFetch,
   saveSettings,
 } from "./core/tauri-adapter";
+import { MODEL_PRESETS } from "./core/types";
 import type {
   ChatMessage,
+  CustomTool,
   Settings,
   StoredConversation,
 } from "./core/types";
@@ -133,9 +136,16 @@ function App() {
       const result = await runAgent(
         provider,
         history,
-        { fs: new TauriFsPort(), http: new TauriHttpPort() },
+        {
+          fs: new TauriFsPort(),
+          http: new TauriHttpPort(),
+          shell: new TauriShellPort(),
+          clock: () => new Date().toISOString(),
+        },
         {
           maxSteps: settings.maxSteps,
+          customTools: settings.customTools,
+          shellEnabled: settings.shellEnabled,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
             onDelta: (t) => setLiveDraft((prev) => prev + t),
@@ -165,7 +175,27 @@ function App() {
     }
   }, [input, busy, currentId, messages, settings]);
 
-  const toolCount = builtinToolDefinitions().length;
+  const toolCount = allToolDefinitions(settings.customTools, settings.shellEnabled).length;
+
+  const exportConversation = useCallback(async () => {
+    if (currentId === null) return;
+    const db = new SqlitePort(await getDb());
+    const conv = conversations.find((c) => c.id === currentId);
+    const rows = await getMessages(db, currentId);
+    const md = [
+      `# ${conv?.title ?? "Conversation"}`,
+      "",
+      ...rows.map((r) => `**${r.role === "user" ? "You" : r.role}**: ${r.content}`),
+      "",
+    ].join("\n");
+    const slug = (conv?.title ?? "conversation")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40);
+    await new TauriFsPort().write(`exports/${slug}-${currentId}.md`, md);
+    setError(null);
+  }, [currentId, conversations]);
 
   return (
     <div className="app-shell">
@@ -209,7 +239,17 @@ function App() {
           <span>
             {settings.provider} · {settings.model || "(no model)"}
           </span>
-          <span className="muted">{toolCount} tools ready · local-first</span>
+          <span className="header-actions">
+            <span className="muted">{toolCount} tools ready · local-first</span>
+            <button
+              className="btn small-btn"
+              disabled={currentId === null}
+              onClick={exportConversation}
+              title="Export this conversation as Markdown into the workspace"
+            >
+              ⬇ Export
+            </button>
+          </span>
         </header>
 
         <div className="message-list">
@@ -220,6 +260,13 @@ function App() {
                 Ask me to research, draft documents, or organize files in your
                 workspace. Everything stays on this device.
               </p>
+              <div className="skill-chips">
+                {EXECUTIVE_SKILLS.map((skill) => (
+                  <button key={skill.label} className="btn chip" onClick={() => setInput(skill.prompt)}>
+                    {skill.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {messages.map((m, i) => (
@@ -288,6 +335,13 @@ function App() {
   );
 }
 
+const EXECUTIVE_SKILLS = [
+  { label: "Meeting prep", prompt: "Help me prepare for an upcoming meeting: create an agenda, a pre-read summary, and 5 sharp questions I should ask." },
+  { label: "Weekly report", prompt: "Draft my weekly executive report: progress, risks, decisions needed, and next week's priorities. Save it as a markdown file in the workspace." },
+  { label: "Email draft", prompt: "Draft a concise, professional email for me. Ask me for the recipient, topic, and tone if I have not given them." },
+  { label: "Market research", prompt: "Research a market or competitor for me: search the web, summarize the key findings, and save a briefing document in the workspace." },
+];
+
 function MessageBubble({
   message,
   live = false,
@@ -321,6 +375,84 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
+function CustomToolsEditor({
+  tools,
+  onChange,
+}: {
+  tools: CustomTool[];
+  onChange: (tools: CustomTool[]) => void;
+}) {
+  const update = (index: number, patch: Partial<CustomTool>) => {
+    onChange(tools.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+  };
+  const add = () => {
+    onChange([
+      ...tools,
+      {
+        name: "",
+        description: "",
+        method: "GET",
+        urlTemplate: "",
+        headers: {},
+        bodyTemplate: "",
+      },
+    ]);
+  };
+  const remove = (index: number) => onChange(tools.filter((_, i) => i !== index));
+  return (
+    <div className="custom-tools">
+      <div className="custom-tools-header">
+        <strong>Custom HTTP tools</strong>
+        <button type="button" className="btn small-btn" onClick={add}>
+          + Add tool
+        </button>
+      </div>
+      <p className="muted small">
+        Call any HTTP API as an agent tool. Use &#123;&#123;param&#125;&#125; placeholders in
+        the URL or body; the agent fills them from its arguments.
+      </p>
+      {tools.map((tool, i) => (
+        <div key={i} className="custom-tool-row">
+          <div className="custom-tool-grid">
+            <input
+              value={tool.name}
+              placeholder="name (e.g. stock_price)"
+              onChange={(e) => update(i, { name: e.currentTarget.value })}
+            />
+            <select
+              value={tool.method}
+              onChange={(e) =>
+                update(i, { method: e.currentTarget.value as CustomTool["method"] })
+              }
+            >
+              <option value="GET">GET</option>
+              <option value="POST">POST</option>
+            </select>
+            <input
+              value={tool.description}
+              placeholder="description for the agent"
+              onChange={(e) => update(i, { description: e.currentTarget.value })}
+            />
+            <input
+              value={tool.urlTemplate}
+              placeholder="https://api.example.com/quote?symbol={{symbol}}"
+              onChange={(e) => update(i, { urlTemplate: e.currentTarget.value })}
+            />
+            <input
+              value={tool.bodyTemplate}
+              placeholder='POST body template, e.g. {"q": "{{query}}"}'
+              onChange={(e) => update(i, { bodyTemplate: e.currentTarget.value })}
+            />
+          </div>
+          <button type="button" className="btn small-btn" onClick={() => remove(i)}>
+            Remove
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SettingsModal({
   settings,
   onClose,
@@ -352,9 +484,15 @@ function SettingsModal({
           Model
           <input
             value={draft.model}
+            list="model-presets"
             placeholder="gpt-4o-mini"
             onChange={(e) => setDraft({ ...draft, model: e.currentTarget.value })}
           />
+          <datalist id="model-presets">
+            {MODEL_PRESETS[draft.provider].map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
         </label>
         {draft.provider !== "ollama" && (
           <label>
@@ -387,6 +525,18 @@ function SettingsModal({
             }
           />
         </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={draft.shellEnabled}
+            onChange={(e) => setDraft({ ...draft, shellEnabled: e.currentTarget.checked })}
+          />
+          Enable shell tool (runs commands inside the workspace, 30s timeout)
+        </label>
+        <CustomToolsEditor
+          tools={draft.customTools}
+          onChange={(tools) => setDraft({ ...draft, customTools: tools })}
+        />
         <p className="muted small">
           Settings and keys are stored locally on this device only.
         </p>

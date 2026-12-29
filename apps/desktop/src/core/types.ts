@@ -54,6 +54,8 @@ export interface Settings {
   apiKey: string;
   baseUrl: string;
   maxSteps: number;
+  customTools: CustomTool[];
+  shellEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -62,6 +64,14 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: "",
   baseUrl: "",
   maxSteps: 8,
+  customTools: [],
+  shellEnabled: true,
+};
+
+export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {
+  openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
+  anthropic: ["claude-sonnet-4-5", "claude-haiku-4-5"],
+  ollama: ["llama3.1", "qwen2.5", "mistral"],
 };
 
 export const DEFAULT_BASE_URLS: Record<Settings["provider"], string> = {
@@ -79,6 +89,39 @@ export interface FsPort {
 
 export interface HttpPort {
   fetch(url: string): Promise<string>;
+  request(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body: string }
+  ): Promise<string>;
+}
+
+export interface ShellOutput {
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+  duration_ms: number;
+}
+
+export interface ShellPort {
+  run(command: string, timeoutSecs?: number): Promise<ShellOutput>;
+}
+
+export type Clock = () => string;
+
+export interface CustomTool {
+  name: string;
+  description: string;
+  method: "GET" | "POST";
+  urlTemplate: string;
+  headers: Record<string, string>;
+  bodyTemplate: string;
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
 }
 
 export interface DbPort {
