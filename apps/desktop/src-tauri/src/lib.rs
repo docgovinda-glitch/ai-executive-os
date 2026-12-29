@@ -1,14 +1,61 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod fs_scope;
+
+use std::fs;
+use std::path::PathBuf;
+use tauri::Manager;
+
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn workspace_dir(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = workspace_path(&app).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn fs_list(app: tauri::AppHandle, path: &str) -> Result<Vec<fs_scope::DirEntryInfo>, String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    fs_scope::list_dir_in_scope(&root, path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fs_read(app: tauri::AppHandle, path: &str) -> Result<String, String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    fs_scope::read_file_in_scope(&root, path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fs_write(app: tauri::AppHandle, path: &str, contents: &str) -> Result<(), String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    fs_scope::write_file_in_scope(&root, path, contents).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fs_search(app: tauri::AppHandle, path: &str, query: &str) -> Result<Vec<String>, String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    fs_scope::search_files_in_scope(&root, path, query).map_err(|e| e.to_string())
+}
+
+fn workspace_path(app: &tauri::AppHandle) -> Result<PathBuf, std::io::Error> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::NotFound, "app data dir"))?;
+    let workspace = dir.join("workspace");
+    fs::create_dir_all(&workspace)?;
+    Ok(workspace)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![
+            workspace_dir,
+            fs_list,
+            fs_read,
+            fs_write,
+            fs_search
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

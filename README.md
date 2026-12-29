@@ -1,3 +1,47 @@
 # AI Executive OS
 
 An AI-native Executive Operating System that acts as a CEO's personal assistant across desktop, web, cloud services, and AI providers.
+
+## Status
+
+Working MVP desktop app (Tauri 2 + React 19 + Rust):
+
+- **Chat UI** with conversation sidebar, message history, and tool-activity traces
+- **Agent engine** with ReAct-style reasoning (plan → act → observe → iterate), step limits, and stop support
+- **Multi-provider LLM support**: OpenAI, Anthropic, and Ollama (local), with base-URL overrides
+- **Built-in tools**: workspace filesystem (list/read/write/search) and web fetch
+- **Local-first persistence**: conversations and messages stored in SQLite on the device
+- **Sandboxed workspace**: all file tools are confined to an app-managed workspace directory with path-escape protection
+- **Privacy**: no telemetry, no analytics; settings and keys stay on the device
+
+## Development
+
+Requires Node 22+, pnpm, and Rust 1.87+.
+
+Linux builds of the Tauri app additionally need the standard Tauri system
+dependencies (see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)):
+`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libglib2.0-dev`, `libsoup-3.0-dev`,
+`libjavascriptcoregtk-4.1-dev`, `librsvg2-dev`, and `pkg-config`.
+
+```bash
+pnpm install
+pnpm test          # frontend unit tests (vitest)
+pnpm build         # typecheck + production build
+pnpm --filter ai-executive-os-desktop tauri dev   # run the desktop app
+pnpm --filter ai-executive-os-desktop tauri build # build installers
+```
+
+Rust unit tests: `cargo test` from `apps/desktop/src-tauri`.
+
+## Structure
+
+- `apps/desktop` — desktop application
+  - `src/core` — provider, agent, tools, storage, and adapter modules (unit-tested)
+  - `src-tauri` — Rust backend commands and plugins
+- `docs/` — architecture, planning documents, and ADRs
+
+## Security notes
+
+- The app enforces a strict CSP (see `tauri.conf.json`).
+- File tools cannot escape the workspace directory (enforced in Rust, unit-tested).
+- LLM API keys are stored locally on the device only.

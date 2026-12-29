@@ -1,0 +1,65 @@
+import { invoke } from "@tauri-apps/api/core";
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import Database from "@tauri-apps/plugin-sql";
+import type { DbPort, FsPort, HttpPort } from "./types";
+import { DEFAULT_SETTINGS, type Settings } from "./types";
+
+let dbSingleton: Promise<Database> | null = null;
+
+export function getDb(): Promise<Database> {
+  if (!dbSingleton) {
+    dbSingleton = Database.load("sqlite:ai-executive-os.db");
+  }
+  return dbSingleton;
+}
+
+export class SqlitePort implements DbPort {
+  constructor(private readonly db: Database) {}
+
+  async execute(sql: string, params: unknown[] = []): Promise<void> {
+    await this.db.execute(sql, params);
+  }
+
+  async select<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const result = (await this.db.select<T>(sql, params)) ?? [];
+    return result as T[];
+  }
+}
+
+export class TauriFsPort implements FsPort {
+  async list(path: string) {
+    return invoke<{ name: string; is_dir: boolean; size: number }[]>("fs_list", { path });
+  }
+  async read(path: string) {
+    return invoke<string>("fs_read", { path });
+  }
+  async write(path: string, contents: string) {
+    await invoke<void>("fs_write", { path, contents });
+  }
+  async search(path: string, query: string) {
+    return invoke<string[]>("fs_search", { path, query });
+  }
+}
+
+export class TauriHttpPort implements HttpPort {
+  async fetch(url: string): Promise<string> {
+    const res = await tauriFetch(url, { method: "GET" });
+    return await res.text();
+  }
+}
+
+const SETTINGS_KEY = "ai-executive-os.settings";
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: Settings): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}

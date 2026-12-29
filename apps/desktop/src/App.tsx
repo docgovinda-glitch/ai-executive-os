@@ -1,50 +1,397 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { runAgent, type AgentStep } from "./core/agent";
+import { createProvider } from "./core/providers";
+import { builtinToolDefinitions } from "./core/tools";
+import {
+  addMessage,
+  createConversation,
+  deleteConversation,
+  getMessages,
+  initSchema,
+  listConversations,
+  titleFromPrompt,
+} from "./core/storage";
+import {
+  SqlitePort,
+  TauriFsPort,
+  TauriHttpPort,
+  getDb,
+  loadSettings,
+  saveSettings,
+} from "./core/tauri-adapter";
+import type {
+  ChatMessage,
+  Settings,
+  StoredConversation,
+} from "./core/types";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+interface UiMessage {
+  role: "user" | "assistant";
+  content: string;
+  steps: AgentStep[];
+}
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+function App() {
+  const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [conversations, setConversations] = useState<StoredConversation[]>([]);
+  const [currentId, setCurrentId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const stopRef = useRef(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const db = new SqlitePort(await getDb());
+        await initSchema(db);
+        setConversations(await listConversations(db));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, liveSteps]);
+
+  const openConversation = useCallback(async (id: number) => {
+    const db = new SqlitePort(await getDb());
+    const rows = await getMessages(db, id);
+    setCurrentId(id);
+    setError(null);
+    const ui: UiMessage[] = [];
+    let pendingSteps: AgentStep[] = [];
+    for (const row of rows) {
+      if (row.role === "user") {
+        pendingSteps = [];
+        ui.push({ role: "user", content: row.content, steps: [] });
+      } else if (row.role === "assistant") {
+        ui.push({ role: "assistant", content: row.content, steps: pendingSteps });
+        pendingSteps = [];
+      } else {
+        pendingSteps.push({
+          thought: "",
+          tool: "tool",
+          args: {},
+          observation: row.content,
+        });
+      }
+    }
+    setMessages(ui);
+  }, []);
+
+  const newConversation = useCallback(() => {
+    setCurrentId(null);
+    setMessages([]);
+    setError(null);
+  }, []);
+
+  const removeConversation = useCallback(
+    async (id: number) => {
+      const db = new SqlitePort(await getDb());
+      await deleteConversation(db, id);
+      setConversations(await listConversations(db));
+      if (currentId === id) newConversation();
+    },
+    [currentId, newConversation]
+  );
+
+  const send = useCallback(async () => {
+    const prompt = input.trim();
+    if (!prompt || busy) return;
+    setInput("");
+    setBusy(true);
+    stopRef.current = false;
+    setLiveSteps([]);
+    setError(null);
+
+    let conversationId = currentId;
+    const db = new SqlitePort(await getDb());
+    try {
+      if (conversationId === null) {
+        conversationId = await createConversation(db, titleFromPrompt(prompt));
+        setCurrentId(conversationId);
+        setConversations(await listConversations(db));
+      }
+      await addMessage(db, conversationId, "user", prompt);
+      const history: ChatMessage[] = [
+        ...messages.map((m) => ({ role: m.role, content: m.content }) as ChatMessage),
+        { role: "user", content: prompt },
+      ];
+
+      const provider = createProvider(settings, async (url, init) => {
+        const res = await fetch(url, init);
+        return { ok: res.ok, status: res.status, text: () => res.text() };
+      });
+      const result = await runAgent(
+        provider,
+        history,
+        { fs: new TauriFsPort(), http: new TauriHttpPort() },
+        {
+          maxSteps: settings.maxSteps,
+          callbacks: {
+            onStep: (s) => setLiveSteps((prev) => [...prev, s]),
+            shouldStop: () => stopRef.current,
+          },
+        }
+      );
+
+      await addMessage(db, conversationId, "assistant", result.answer);
+      for (const step of result.steps) {
+        await addMessage(db, conversationId, "tool", step.observation ?? "");
+      }
+      setMessages((prev) => [...prev, { role: "user", content: prompt, steps: [] }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: result.answer, steps: result.steps },
+      ]);
+      if (result.error && result.error !== "aborted") setError(result.error);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      setMessages((prev) => [...prev, { role: "user", content: prompt, steps: [] }]);
+    } finally {
+      setLiveSteps([]);
+      setBusy(false);
+    }
+  }, [input, busy, currentId, messages, settings]);
+
+  const toolCount = builtinToolDefinitions().length;
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <h1>AI Executive OS</h1>
+          <button className="btn primary" onClick={newConversation}>
+            + New chat
+          </button>
+        </div>
+        <ul className="conversation-list">
+          {conversations.map((c) => (
+            <li
+              key={c.id}
+              className={c.id === currentId ? "active" : ""}
+              onClick={() => c.id && openConversation(c.id)}
+            >
+              <span className="conv-title">{c.title}</span>
+              <button
+                className="btn icon"
+                title="Delete conversation"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  c.id && removeConversation(c.id);
+                }}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="sidebar-footer">
+          <button className="btn" onClick={() => setSettingsOpen(true)}>
+            ⚙ Settings
+          </button>
+        </div>
+      </aside>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
+      <main className="chat">
+        <header className="chat-header">
+          <span>
+            {settings.provider} · {settings.model || "(no model)"}
+          </span>
+          <span className="muted">{toolCount} tools ready · local-first</span>
+        </header>
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
+        <div className="message-list">
+          {messages.length === 0 && (
+            <div className="empty-state">
+              <h2>Your executive assistant</h2>
+              <p>
+                Ask me to research, draft documents, or organize files in your
+                workspace. Everything stays on this device.
+              </p>
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <MessageBubble key={i} message={m} />
+          ))}
+          {liveSteps.length > 0 && (
+            <MessageBubble
+              message={{ role: "assistant", content: "Working…", steps: liveSteps }}
+              live
+            />
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {error && <div className="error-banner">{error}</div>}
+
+        <footer className="composer">
+          <textarea
+            value={input}
+            placeholder="Ask anything… (Enter to send, Shift+Enter for newline)"
+            onChange={(e) => setInput(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            rows={3}
+          />
+          <div className="composer-actions">
+            {busy && (
+              <button
+                className="btn"
+                onClick={() => {
+                  stopRef.current = true;
+                }}
+              >
+                Stop
+              </button>
+            )}
+            <button className="btn primary" disabled={busy || !input.trim()} onClick={send}>
+              Send
+            </button>
+          </div>
+        </footer>
+      </main>
+
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(s) => {
+            setSettings(s);
+            saveSettings(s);
+            setSettingsOpen(false);
+          }}
         />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      )}
+    </div>
+  );
+}
+
+function MessageBubble({
+  message,
+  live = false,
+}: {
+  message: UiMessage;
+  live?: boolean;
+}) {
+  return (
+    <div className={`bubble ${message.role}`}>
+      <div className="bubble-role">{message.role === "user" ? "You" : "Assistant"}</div>
+      <div className="bubble-content">{message.content}</div>
+      {message.steps.length > 0 && (
+        <details className="steps" open={live}>
+          <summary>Tool activity ({message.steps.length})</summary>
+          {message.steps.map((s, i) => (
+            <div key={i} className="step">
+              <span className="step-tool">{s.tool}</span>
+              {s.thought && <span className="step-thought">{s.thought}</span>}
+              {s.observation != null && (
+                <pre className="step-obs">{truncate(s.observation, 400)}</pre>
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function SettingsModal({
+  settings,
+  onClose,
+  onSave,
+}: {
+  settings: Settings;
+  onClose: () => void;
+  onSave: (s: Settings) => void;
+}) {
+  const [draft, setDraft] = useState<Settings>(settings);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Settings</h2>
+        <label>
+          Provider
+          <select
+            value={draft.provider}
+            onChange={(e) =>
+              setDraft({ ...draft, provider: e.currentTarget.value as Settings["provider"] })
+            }
+          >
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="ollama">Ollama (local)</option>
+          </select>
+        </label>
+        <label>
+          Model
+          <input
+            value={draft.model}
+            placeholder="gpt-4o-mini"
+            onChange={(e) => setDraft({ ...draft, model: e.currentTarget.value })}
+          />
+        </label>
+        {draft.provider !== "ollama" && (
+          <label>
+            API key
+            <input
+              type="password"
+              value={draft.apiKey}
+              placeholder="sk-…"
+              onChange={(e) => setDraft({ ...draft, apiKey: e.currentTarget.value })}
+            />
+          </label>
+        )}
+        <label>
+          Base URL (optional override)
+          <input
+            value={draft.baseUrl}
+            placeholder="https://api.openai.com/v1"
+            onChange={(e) => setDraft({ ...draft, baseUrl: e.currentTarget.value })}
+          />
+        </label>
+        <label>
+          Max reasoning steps
+          <input
+            type="number"
+            min={1}
+            max={32}
+            value={draft.maxSteps}
+            onChange={(e) =>
+              setDraft({ ...draft, maxSteps: Number(e.currentTarget.value) || 8 })
+            }
+          />
+        </label>
+        <p className="muted small">
+          Settings and keys are stored locally on this device only.
+        </p>
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => onSave(draft)}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
