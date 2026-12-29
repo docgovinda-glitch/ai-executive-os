@@ -22,6 +22,7 @@ export interface LLMRequest {
   tools: ToolDefinition[];
   maxTokens?: number;
   temperature?: number;
+  onDelta?: (text: string) => void;
 }
 
 export interface LLMProvider {
@@ -29,10 +30,23 @@ export interface LLMProvider {
   complete(request: LLMRequest): Promise<string>;
 }
 
+export interface StreamResponse {
+  getReader(): {
+    read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  };
+}
+
+export interface FetchResponseLike {
+  ok: boolean;
+  status: number;
+  text: () => Promise<string>;
+  body?: StreamResponse;
+}
+
 export type FetchLike = (
   input: string,
   init?: { method?: string; headers?: Record<string, string>; body?: string }
-) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
+) => Promise<FetchResponseLike>;
 
 export interface Settings {
   provider: "openai" | "anthropic" | "ollama";

@@ -16,6 +16,7 @@ export interface AgentRunResult {
 
 export interface AgentCallbacks {
   onStep?: (step: AgentStep) => void;
+  onDelta?: (text: string) => void;
   shouldStop?: () => boolean;
 }
 
@@ -77,7 +78,12 @@ export async function runAgent(
     if (callbacks.shouldStop?.()) {
       return { answer: "Stopped by user.", steps, error: "aborted" };
     }
-    const raw = await provider.complete({ messages, system: SYSTEM_PROMPT, tools });
+    const raw = await provider.complete({
+      messages,
+      system: SYSTEM_PROMPT,
+      tools,
+      onDelta: callbacks.onDelta,
+    });
     const parsed = parseAgentResponse(raw);
 
     if (parsed.final && parsed.final.trim()) {

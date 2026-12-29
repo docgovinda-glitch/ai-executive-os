@@ -119,3 +119,22 @@ describe("runAgent", () => {
     expect(result.answer).toBe("Report written");
   });
 });
+
+describe("runAgent streaming", () => {
+  it("forwards onDelta from the provider to callbacks", async () => {
+    const provider: LLMProvider = {
+      name: "fake",
+      async complete(req) {
+        req.onDelta?.("He");
+        req.onDelta?.("llo");
+        return '{"thought":"","tool":null,"args":{},"final":"Hello"}';
+      },
+    };
+    const seen: string[] = [];
+    const result = await runAgent(provider, [{ role: "user", content: "hi" }], fakePorts(), {
+      callbacks: { onDelta: (t) => seen.push(t) },
+    });
+    expect(result.answer).toBe("Hello");
+    expect(seen).toEqual(["He", "llo"]);
+  });
+});

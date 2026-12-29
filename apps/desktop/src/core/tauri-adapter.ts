@@ -1,8 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import Database from "@tauri-apps/plugin-sql";
-import type { DbPort, FsPort, HttpPort } from "./types";
+import type { DbPort, FetchLike, FsPort, HttpPort } from "./types";
 import { DEFAULT_SETTINGS, type Settings } from "./types";
+
+/**
+ * Stream-capable fetch used for LLM calls. Uses the Tauri HTTP plugin (no
+ * CORS restrictions) and preserves the response body for SSE streaming.
+ */
+export const providerFetch: FetchLike = async (url, init) => {
+  const res = await tauriFetch(url, {
+    method: init?.method ?? "GET",
+    headers: init?.headers as Record<string, string> | undefined,
+    body: init?.body,
+  });
+  return {
+    ok: res.ok,
+    status: res.status,
+    text: () => res.text(),
+    body: (res.body ?? undefined) as unknown as import("./types").StreamResponse,
+  };
+};
 
 let dbSingleton: Promise<Database> | null = null;
 

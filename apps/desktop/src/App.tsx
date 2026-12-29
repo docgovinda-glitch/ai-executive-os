@@ -17,6 +17,7 @@ import {
   TauriHttpPort,
   getDb,
   loadSettings,
+  providerFetch,
   saveSettings,
 } from "./core/tauri-adapter";
 import type {
@@ -41,6 +42,7 @@ function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
+  const [liveDraft, setLiveDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -59,7 +61,7 @@ function App() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, liveSteps]);
+  }, [messages, liveSteps, liveDraft]);
 
   const openConversation = useCallback(async (id: number) => {
     const db = new SqlitePort(await getDb());
@@ -110,6 +112,7 @@ function App() {
     setBusy(true);
     stopRef.current = false;
     setLiveSteps([]);
+    setLiveDraft("");
     setError(null);
 
     let conversationId = currentId;
@@ -126,10 +129,7 @@ function App() {
         { role: "user", content: prompt },
       ];
 
-      const provider = createProvider(settings, async (url, init) => {
-        const res = await fetch(url, init);
-        return { ok: res.ok, status: res.status, text: () => res.text() };
-      });
+      const provider = createProvider(settings, providerFetch);
       const result = await runAgent(
         provider,
         history,
@@ -138,6 +138,7 @@ function App() {
           maxSteps: settings.maxSteps,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
+            onDelta: (t) => setLiveDraft((prev) => prev + t),
             shouldStop: () => stopRef.current,
           },
         }
@@ -159,6 +160,7 @@ function App() {
       setMessages((prev) => [...prev, { role: "user", content: prompt, steps: [] }]);
     } finally {
       setLiveSteps([]);
+      setLiveDraft("");
       setBusy(false);
     }
   }, [input, busy, currentId, messages, settings]);
@@ -228,6 +230,12 @@ function App() {
               message={{ role: "assistant", content: "Working…", steps: liveSteps }}
               live
             />
+          )}
+          {liveDraft && (
+            <div className="bubble assistant">
+              <div className="bubble-role">Assistant · streaming</div>
+              <div className="bubble-content">{liveDraft}</div>
+            </div>
           )}
           <div ref={bottomRef} />
         </div>
