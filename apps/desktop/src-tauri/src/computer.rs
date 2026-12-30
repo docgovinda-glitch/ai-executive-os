@@ -36,7 +36,7 @@ pub fn capture_screen(workspace_dir: &Path, name: &str) -> Result<CaptureResult,
     let safe_name = if name.is_empty() { "shot".to_string() } else { name.to_string() };
     let path = dir.join(format!("{}.png", safe_name));
     image
-        .to_png(&path)
+        .save(&path)
         .map_err(|e| ComputerError::Capture(e.to_string()))?;
 
     Ok(CaptureResult {
@@ -98,11 +98,11 @@ fn make_enigo() -> Result<enigo::Enigo, ComputerError> {
         .map_err(|e| ComputerError::Input(e.to_string()))
 }
 
-fn parse_button(button: &str) -> Result<enigo::MouseButton, ComputerError> {
+fn parse_button(button: &str) -> Result<enigo::Button, ComputerError> {
     match button.to_lowercase().as_str() {
-        "left" | "" => Ok(enigo::MouseButton::Left),
-        "right" => Ok(enigo::MouseButton::Right),
-        "middle" => Ok(enigo::MouseButton::Middle),
+        "left" | "" => Ok(enigo::Button::Left),
+        "right" => Ok(enigo::Button::Right),
+        "middle" => Ok(enigo::Button::Middle),
         other => Err(ComputerError::Input(format!("unknown button: {other}"))),
     }
 }
