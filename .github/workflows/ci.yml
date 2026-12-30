@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  frontend:
+    name: Frontend (test, typecheck, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm --filter ai-executive-os-desktop exec tsc --noEmit
+      - run: pnpm --filter ai-executive-os-desktop build
+
+  training-scripts:
+    name: Model training pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m py_compile model-training/train.py
+      - name: Generate dataset and validate JSONL
+        run: |
+          cd apps/desktop
+          npx tsx ../../model-training/generate.ts --count 100 --out ../../dataset-ci.jsonl
+          python -c "
+          import json
+          lines = open('../../dataset-ci.jsonl').read().strip().split(chr(10))
+          assert len(lines) == 100
+          for line in lines:
+              sample = json.loads(line)
+              roles = [m['role'] for m in sample['messages']]
+              assert roles[0] == 'system' and roles[1] == 'user'
+          print('dataset OK')
+          "
+
+  rust:
+    name: Rust (build + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libglib2.0-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libssl-dev \
+            libx11-dev libxtst-dev libxi-dev libxinerama-dev libxkbcommon-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: Build and test
+        run: cargo test --workspace
+        working-directory: apps/desktop/src-tauri

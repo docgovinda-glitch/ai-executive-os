@@ -1,13 +1,12 @@
 {
   "name": "ai-executive-os",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An AI-native Executive Operating System that acts as a CEO's personal assistant across desktop, web, cloud services, and AI providers.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "pnpm --filter ai-executive-os-desktop test",
+    "build": "pnpm --filter ai-executive-os-desktop build"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "devEngines": {
     "packageManager": {
