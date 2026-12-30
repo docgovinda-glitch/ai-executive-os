@@ -1,3 +1,4 @@
+mod computer;
 mod fs_scope;
 mod shell;
 
@@ -9,6 +10,38 @@ use tauri::Manager;
 fn sh_run(app: tauri::AppHandle, command: &str, timeout_secs: Option<u64>) -> Result<shell::ShellOutput, String> {
     let root = workspace_path(&app).map_err(|e| e.to_string())?;
     shell::run_in_dir(&root, command, timeout_secs.unwrap_or(30)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn screen_capture(app: tauri::AppHandle, name: Option<&str>) -> Result<computer::CaptureResult, String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    computer::capture_screen(&root, name.unwrap_or("")).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn mouse_click(x: Option<i32>, y: Option<i32>, button: Option<&str>, double: Option<bool>) -> Result<(), String> {
+    computer::mouse_click(x.unwrap_or(-1), y.unwrap_or(-1), button.unwrap_or("left"), double.unwrap_or(false))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn mouse_move(x: i32, y: i32) -> Result<(), String> {
+    computer::mouse_move(x, y).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn scroll(amount_y: i32) -> Result<(), String> {
+    computer::scroll(amount_y).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn type_text(text: &str) -> Result<(), String> {
+    computer::type_text(text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn press_key(key: &str) -> Result<(), String> {
+    computer::press_key(key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -63,7 +96,13 @@ pub fn run() {
             fs_read,
             fs_write,
             fs_search,
-            sh_run
+            sh_run,
+            screen_capture,
+            mouse_click,
+            mouse_move,
+            scroll,
+            type_text,
+            press_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

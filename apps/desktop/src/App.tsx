@@ -14,6 +14,7 @@ import {
 } from "./core/storage";
 import {
   SqlitePort,
+  TauriComputerPort,
   TauriFsPort,
   TauriHttpPort,
   TauriShellPort,
@@ -50,6 +51,11 @@ function App() {
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
   const [liveDraft, setLiveDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    tool: string;
+    args: Record<string, unknown>;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -151,11 +157,15 @@ function App() {
           http: new TauriHttpPort(),
           shell: new TauriShellPort(),
           clock: () => new Date().toISOString(),
+          ...(settings.computerControlEnabled
+            ? { computer: new TauriComputerPort(), confirm: confirmAction }
+            : {}),
         },
         {
           maxSteps: settings.maxSteps,
           customTools: settings.customTools,
           shellEnabled: settings.shellEnabled,
+          computerControlEnabled: settings.computerControlEnabled,
           knowledge,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
@@ -186,7 +196,17 @@ function App() {
     }
   }, [input, busy, currentId, messages, settings]);
 
-  const toolCount = allToolDefinitions(settings.customTools, settings.shellEnabled).length;
+  const toolCount = allToolDefinitions(
+    settings.customTools,
+    settings.shellEnabled,
+    settings.computerControlEnabled
+  ).length;
+
+  const confirmAction = useCallback((tool: string, args: Record<string, unknown>) => {
+    return new Promise<boolean>((resolve) => {
+      setPendingAction({ tool, args, resolve });
+    });
+  }, []);
 
   const exportConversation = useCallback(async () => {
     if (currentId === null) return;
@@ -334,6 +354,40 @@ function App() {
         </footer>
       </main>
 
+      {pendingAction && (
+        <div className="modal-backdrop">
+          <div className="modal confirm-modal">
+            <h2>Approve computer action</h2>
+            <p>The assistant wants to control your computer:</p>
+            <pre className="confirm-detail">
+              {JSON.stringify({ tool: pendingAction.tool, args: pendingAction.args }, null, 2)}
+            </pre>
+            <p className="muted small">
+              Approve only if you understand what this action will do on your screen.
+            </p>
+            <div className="modal-actions">
+              <button
+                className="btn"
+                onClick={() => {
+                  pendingAction.resolve(false);
+                  setPendingAction(null);
+                }}
+              >
+                Decline
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  pendingAction.resolve(true);
+                  setPendingAction(null);
+                }}
+              >
+                Approve
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {knowledgeOpen && (
         <KnowledgeModal
           value={knowledge}
@@ -597,6 +651,17 @@ function SettingsModal({
             onChange={(e) => setDraft({ ...draft, shellEnabled: e.currentTarget.checked })}
           />
           Enable shell tool (runs commands inside the workspace, 30s timeout)
+        </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={draft.computerControlEnabled}
+            onChange={(e) =>
+              setDraft({ ...draft, computerControlEnabled: e.currentTarget.checked })
+            }
+          />
+          Enable computer control (mouse, keyboard, screenshots — every action requires
+          your approval)
         </label>
         <CustomToolsEditor
           tools={draft.customTools}

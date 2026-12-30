@@ -83,6 +83,7 @@ export interface Settings {
   maxSteps: number;
   customTools: CustomTool[];
   shellEnabled: boolean;
+  computerControlEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -93,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxSteps: 8,
   customTools: [],
   shellEnabled: true,
+  computerControlEnabled: false,
 };
 
 export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {
@@ -135,6 +137,17 @@ export interface ShellPort {
 }
 
 export type Clock = () => string;
+
+export interface ComputerPort {
+  captureScreen(name: string): Promise<{ path: string; width: number; height: number }>;
+  mouseClick(x: number, y: number, button: string, double: boolean): Promise<void>;
+  mouseMove(x: number, y: number): Promise<void>;
+  scroll(amountY: number): Promise<void>;
+  typeText(text: string): Promise<void>;
+  pressKey(key: string): Promise<void>;
+}
+
+export type Confirm = (tool: string, args: Record<string, unknown>) => Promise<boolean>;
 
 export interface CustomTool {
   name: string;

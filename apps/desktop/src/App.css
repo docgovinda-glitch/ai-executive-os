@@ -429,3 +429,18 @@ body {
   font-family: ui-monospace, monospace;
   resize: vertical;
 }
+
+.confirm-modal {
+  width: 440px;
+}
+
+.confirm-detail {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 220px;
+}

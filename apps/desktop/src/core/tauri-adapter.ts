@@ -1,13 +1,42 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import Database from "@tauri-apps/plugin-sql";
-import type { DbPort, FetchLike, FsPort, HttpPort, ShellOutput, ShellPort } from "./types";
+import type {
+  ComputerPort,
+  DbPort,
+  FetchLike,
+  FsPort,
+  HttpPort,
+  ShellOutput,
+  ShellPort,
+} from "./types";
 import { DEFAULT_SETTINGS, type Settings } from "./types";
 
 /**
  * Stream-capable fetch used for LLM calls. Uses the Tauri HTTP plugin (no
  * CORS restrictions) and preserves the response body for SSE streaming.
  */
+export class TauriComputerPort implements ComputerPort {
+  async captureScreen(name: string) {
+    return invoke<{ path: string; width: number; height: number }>("screen_capture", { name });
+  }
+  async mouseClick(x: number, y: number, button: string, double: boolean) {
+    await invoke<void>("mouse_click", { x, y, button, double });
+  }
+  async mouseMove(x: number, y: number) {
+    await invoke<void>("mouse_move", { x, y });
+  }
+  async scroll(amountY: number) {
+    await invoke<void>("scroll", { amountY });
+  }
+  async typeText(text: string) {
+    await invoke<void>("type_text", { text });
+  }
+  async pressKey(key: string) {
+    await invoke<void>("press_key", { key });
+  }
+}
+
 export const providerFetch: FetchLike = async (url, init) => {
   const res = await tauriFetch(url, {
     method: init?.method ?? "GET",

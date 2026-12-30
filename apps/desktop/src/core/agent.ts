@@ -81,6 +81,7 @@ export async function runAgent(
     callbacks?: AgentCallbacks;
     customTools?: CustomTool[];
     shellEnabled?: boolean;
+    computerControlEnabled?: boolean;
     knowledge?: string;
     nativeTools?: boolean;
   } = {}
@@ -88,7 +89,11 @@ export async function runAgent(
   const maxSteps = options.maxSteps ?? 8;
   const callbacks = options.callbacks ?? {};
   const customTools = options.customTools ?? [];
-  const tools = allToolDefinitions(customTools, options.shellEnabled ?? true);
+  const tools = allToolDefinitions(
+    customTools,
+    options.shellEnabled ?? true,
+    options.computerControlEnabled ?? false
+  );
   const system = [SYSTEM_PROMPT, knowledgeBlock(options.knowledge ?? "")]
     .filter(Boolean)
     .join("\n\n");

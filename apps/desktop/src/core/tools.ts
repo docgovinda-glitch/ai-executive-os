@@ -1,5 +1,7 @@
 import type {
   Clock,
+  ComputerPort,
+  Confirm,
   CustomTool,
   FsPort,
   HttpPort,
@@ -14,7 +16,87 @@ export interface ToolPorts {
   http: HttpPort;
   shell: ShellPort;
   clock: Clock;
+  computer?: ComputerPort;
+  confirm?: Confirm;
 }
+
+export const COMPUTER_TOOLS: ToolDefinition[] = [
+  {
+    name: "screen_capture",
+    description:
+      "Capture a screenshot of the primary monitor. The PNG is saved under the workspace screenshots folder; returns the file path and dimensions.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "short file name for the screenshot" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "mouse_click",
+    description:
+      "Move the mouse to (x, y) and click. Coordinates are pixels on the primary monitor; use screen_capture first to see the screen.",
+    parameters: {
+      type: "object",
+      properties: {
+        x: { type: "number", description: "x pixel coordinate" },
+        y: { type: "number", description: "y pixel coordinate" },
+        button: { type: "string", description: "left (default), right, or middle" },
+        double: { type: "boolean", description: "true for a double click" },
+      },
+      required: ["x", "y"],
+    },
+  },
+  {
+    name: "mouse_move",
+    description: "Move the mouse pointer to (x, y) without clicking.",
+    parameters: {
+      type: "object",
+      properties: {
+        x: { type: "number", description: "x pixel coordinate" },
+        y: { type: "number", description: "y pixel coordinate" },
+      },
+      required: ["x", "y"],
+    },
+  },
+  {
+    name: "type_text",
+    description: "Type a string of text into the currently focused window.",
+    parameters: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "the text to type" },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "press_key",
+    description:
+      "Press a single key: enter, tab, esc, backspace, delete, space, up, down, left, right, home, end, pageup, pagedown, f1-f12, or a single character.",
+    parameters: {
+      type: "object",
+      properties: {
+        key: { type: "string", description: "key name, e.g. enter" },
+      },
+      required: ["key"],
+    },
+  },
+  {
+    name: "scroll",
+    description: "Scroll vertically. Positive scrolls down, negative scrolls up.",
+    parameters: {
+      type: "object",
+      properties: {
+        amount_y: { type: "number", description: "scroll amount; positive = down" },
+      },
+      required: ["amount_y"],
+    },
+  },
+];
+
+const COMPUTER_TOOL_NAMES = new Set(COMPUTER_TOOLS.map((t) => t.name));
 
 const shellTool: ToolDefinition = {
   name: "shell",
@@ -67,7 +149,8 @@ function customToolDefinition(tool: CustomTool): ToolDefinition {
 
 export function allToolDefinitions(
   customTools: CustomTool[],
-  shellEnabled: boolean
+  shellEnabled: boolean,
+  computerControlEnabled = false
 ): ToolDefinition[] {
   const defs: ToolDefinition[] = [
     {
@@ -127,6 +210,7 @@ export function allToolDefinitions(
     datetimeTool,
   ];
   if (shellEnabled) defs.push(shellTool);
+  if (computerControlEnabled) defs.push(...COMPUTER_TOOLS);
   for (const t of customTools) defs.push(customToolDefinition(t));
   return defs;
 }
@@ -199,6 +283,44 @@ export async function executeTool(
   customTools: CustomTool[] = []
 ): Promise<ToolResult> {
   try {
+    if (COMPUTER_TOOL_NAMES.has(name)) {
+      if (!ports.computer) {
+        return { ok: false, output: "Computer control is not available." };
+      }
+      const approved = (await ports.confirm?.(name, args)) ?? false;
+      if (!approved) {
+        return { ok: false, output: "User declined this action. Do not retry without asking." };
+      }
+      switch (name) {
+        case "screen_capture": {
+          const shot = await ports.computer.captureScreen(str(args.name, "shot"));
+          return {
+            ok: true,
+            output: `Screenshot saved to ${shot.path} (${shot.width}x${shot.height}).`,
+          };
+        }
+        case "mouse_click":
+          await ports.computer.mouseClick(
+            num(args.x),
+            num(args.y),
+            str(args.button, "left"),
+            args.double === true
+          );
+          return { ok: true, output: `Clicked ${str(args.button, "left")} at (${num(args.x)}, ${num(args.y)}).` };
+        case "mouse_move":
+          await ports.computer.mouseMove(num(args.x), num(args.y));
+          return { ok: true, output: `Moved mouse to (${num(args.x)}, ${num(args.y)}).` };
+        case "type_text":
+          await ports.computer.typeText(str(args.text));
+          return { ok: true, output: "Typed text." };
+        case "press_key":
+          await ports.computer.pressKey(str(args.key));
+          return { ok: true, output: `Pressed ${str(args.key)}.` };
+        case "scroll":
+          await ports.computer.scroll(num(args.amount_y));
+          return { ok: true, output: `Scrolled ${num(args.amount_y)}.` };
+      }
+    }
     switch (name) {
       case "fs_list": {
         const entries = await ports.fs.list(str(args.path, "."));
@@ -280,4 +402,8 @@ export async function executeTool(
 
 function str(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
+}
+
+function num(value: unknown): number {
+  return typeof value === "number" ? value : Number(value) || 0;
 }

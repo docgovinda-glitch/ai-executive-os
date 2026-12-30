@@ -33,6 +33,7 @@ const settings: Settings = {
   maxSteps: 4,
   customTools: [],
   shellEnabled: true,
+  computerControlEnabled: false,
 };
 
 const request: LLMRequest = {
