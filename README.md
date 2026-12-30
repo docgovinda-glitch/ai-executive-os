@@ -55,6 +55,13 @@ Rust unit tests: `cargo test` from `apps/desktop/src-tauri`.
   - `src-tauri` — Rust backend commands and plugins
 - `docs/` — architecture, planning documents, and ADRs
 
+## Quality
+
+- 100 vitest tests (core, providers, tools, agent, knowledge, vision, approval gate, UI smoke) — all passing
+- 8 Rust unit tests (path scoping, symlink escape, shell executor) — all passing
+- CI on every PR: frontend test/typecheck/build + full Rust build and test
+- Release pipeline: `v*` tags build installers for macOS (ARM + Intel), Linux, and Windows
+
 ## Security notes
 
 - The app enforces a strict CSP (see `tauri.conf.json`).
