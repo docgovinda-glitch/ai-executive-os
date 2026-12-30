@@ -13,6 +13,7 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Built-in tools**: workspace filesystem (list/read/write/search), shell (sandboxed, 30s timeout), web search (DuckDuckGo), web fetch, and current date/time
 - **HTML→text cleaning**: fetched pages are stripped of scripts/styles/chrome and converted to compact markdown-style text — cheaper and clearer for the model
 - **Distill suggestion**: after substantive conversations, the app offers to extract durable knowledge into the knowledge base
+- **MCP plugins**: connect Model Context Protocol servers (stdio, JSON-RPC); their tools register automatically as mcp:server:tool — the agent gets the whole MCP ecosystem
 - **Custom HTTP tools**: add any HTTP API as an agent tool with URL/body templates (`{{param}}` placeholders) — plugin-lite extensibility without code
 - **Executive skills**: one-click prompt templates (meeting prep, weekly report, email draft, market research)
 - **Company knowledge base**: persistent knowledge file the assistant reads before every response (role, company facts, preferences, standing instructions)
@@ -67,8 +68,8 @@ assistant.
 
 ## Quality
 
-- 112 vitest tests (core, providers, tools, agent, knowledge, vision, approval gate, UI smoke) — all passing
-- 8 Rust unit tests (path scoping, symlink escape, shell executor) — all passing
+- 119 vitest tests (core, providers, tools, agent, knowledge, vision, approval gate, MCP, UI smoke) — all passing
+- 17 Rust unit tests (path scoping, shell, computer control, MCP against a real mock server) — all passing
 - CI on every PR: frontend test/typecheck/build + full Rust build and test
 - Release pipeline: `v*` tags build installers for macOS (ARM + Intel), Linux, and Windows
 
