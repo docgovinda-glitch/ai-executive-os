@@ -19,6 +19,7 @@ export interface ToolPorts {
   clock: Clock;
   computer?: ComputerPort;
   confirm?: Confirm;
+  createCustomTool?: (tool: CustomTool) => Promise<void>;
 }
 
 export const COMPUTER_TOOLS: ToolDefinition[] = [
@@ -98,6 +99,23 @@ export const COMPUTER_TOOLS: ToolDefinition[] = [
 ];
 
 const COMPUTER_TOOL_NAMES = new Set(COMPUTER_TOOLS.map((t) => t.name));
+
+const createToolDef: ToolDefinition = {
+  name: "custom_tool_create",
+  description:
+    "Create a new HTTP tool for yourself when no existing tool fits the task. Define a name, a description, and a URL template with {{param}} placeholders. Requires user approval. After creation you can call it as custom:<name>.",
+  parameters: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "short snake_case name" },
+      description: { type: "string", description: "what the tool does (for your own use)" },
+      method: { type: "string", description: "GET or POST" },
+      urlTemplate: { type: "string", description: "URL with {{param}} placeholders" },
+      bodyTemplate: { type: "string", description: "POST body template (optional)" },
+    },
+    required: ["name", "description", "urlTemplate"],
+  },
+};
 
 const shellTool: ToolDefinition = {
   name: "shell",
@@ -209,6 +227,7 @@ export function allToolDefinitions(
     },
     webSearchTool,
     datetimeTool,
+    createToolDef,
   ];
   if (shellEnabled) defs.push(shellTool);
   if (computerControlEnabled) defs.push(...COMPUTER_TOOLS);
@@ -378,6 +397,24 @@ export async function executeTool(
         if (out.timed_out) parts.push("(timed out)");
         return { ok: out.exit_code === 0, output: parts.join("\n") };
       }
+      case "custom_tool_create": {
+        if (!ports.createCustomTool) {
+          return { ok: false, output: "Custom tool creation is not available." };
+        }
+        const toolOrError = validateNewCustomTool(args);
+        if (typeof toolOrError === "string") {
+          return { ok: false, output: toolOrError };
+        }
+        const approved = (await ports.confirm?.(name, args)) ?? false;
+        if (!approved) {
+          return { ok: false, output: "User declined to create this tool." };
+        }
+        await ports.createCustomTool(toolOrError);
+        return {
+          ok: true,
+          output: `Tool custom:${toolOrError.name} created. You can call it now with {{param}} arguments.`,
+        };
+      }
       default: {
         if (name.startsWith("custom:")) {
           const toolName = name.slice("custom:".length);
@@ -409,4 +446,20 @@ function str(value: unknown, fallback = ""): string {
 
 function num(value: unknown): number {
   return typeof value === "number" ? value : Number(value) || 0;
+}
+
+export function validateNewCustomTool(args: Record<string, unknown>): CustomTool | string {
+  const name = str(args.name).trim();
+  const description = str(args.description).trim();
+  const urlTemplate = str(args.urlTemplate).trim();
+  const method = str(args.method, "GET").toUpperCase() === "POST" ? "POST" : "GET";
+  const bodyTemplate = str(args.bodyTemplate);
+  if (!/^[a-z][a-z0-9_]*$/.test(name)) {
+    return `Invalid tool name "${name}": use snake_case (letters, digits, underscores).`;
+  }
+  if (!description) return "A description is required.";
+  if (!/^https?:\/\//.test(urlTemplate)) {
+    return "urlTemplate must be an absolute http(s) URL.";
+  }
+  return { name, description, method, urlTemplate, headers: {}, bodyTemplate };
 }

@@ -191,3 +191,74 @@ describe("parseDuckDuckGoResults", () => {
     expect(results[1].title).toBe("Plain");
   });
 });
+
+describe("custom_tool_create", () => {
+  it("creates a validated tool after approval", async () => {
+    const created: unknown[] = [];
+    const okPorts: ToolPorts = {
+      ...ports,
+      confirm: async () => true,
+      createCustomTool: async (tool) => {
+        created.push(tool);
+      },
+    };
+    const r = await executeTool(
+      "custom_tool_create",
+      {
+        name: "weather_lookup",
+        description: "Get weather for a city",
+        method: "GET",
+        urlTemplate: "https://api.test/weather?city={{city}}",
+      },
+      okPorts
+    );
+    expect(r.ok).toBe(true);
+    expect(r.output).toContain("custom:weather_lookup");
+    expect(created).toEqual([
+      {
+        name: "weather_lookup",
+        description: "Get weather for a city",
+        method: "GET",
+        urlTemplate: "https://api.test/weather?city={{city}}",
+        headers: {},
+        bodyTemplate: "",
+      },
+    ]);
+  });
+
+  it("declines creation without user approval", async () => {
+    const created: unknown[] = [];
+    const noPorts: ToolPorts = {
+      ...ports,
+      confirm: async () => false,
+      createCustomTool: async (tool) => {
+        created.push(tool);
+      },
+    };
+    const r = await executeTool(
+      "custom_tool_create",
+      { name: "x_tool", description: "d", urlTemplate: "https://x.test/api" },
+      noPorts
+    );
+    expect(r.ok).toBe(false);
+    expect(created).toHaveLength(0);
+  });
+
+  it("rejects invalid names and URLs", async () => {
+    const okPorts: ToolPorts = { ...ports, confirm: async () => true, createCustomTool: async () => {} };
+    const badName = await executeTool(
+      "custom_tool_create",
+      { name: "Bad Name!", description: "d", urlTemplate: "https://x.test" },
+      okPorts
+    );
+    expect(badName.ok).toBe(false);
+    expect(badName.output).toContain("snake_case");
+    const badUrl = await executeTool(
+      "custom_tool_create",
+      { name: "fine_name", description: "d", urlTemplate: "ftp://x.test" },
+      okPorts
+    );
+    expect(badUrl.ok).toBe(false);
+    expect(badUrl.output).toContain("http(s)");
+  });
+});

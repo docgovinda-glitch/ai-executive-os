@@ -80,6 +80,9 @@ export function parseSettings(json: string): Settings | null {
         : [],
       shellEnabled: parsed.shellEnabled !== false,
       computerControlEnabled: parsed.computerControlEnabled === true,
+      alwaysAllowTools: Array.isArray(parsed.alwaysAllowTools)
+        ? parsed.alwaysAllowTools.filter((t): t is string => typeof t === "string")
+        : [],
     };
   } catch {
     return null;

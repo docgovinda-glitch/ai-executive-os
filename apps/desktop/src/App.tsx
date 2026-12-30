@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
 import { createProvider } from "./core/providers";
+import { GOALS_TEMPLATE, ensureGoalsTemplate, loadGoals } from "./core/goals";
 import { KNOWLEDGE_TEMPLATE, ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
 import {
   DISTILL_SYSTEM_PROMPT,
@@ -51,6 +52,8 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledge, setKnowledge] = useState("");
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [goals, setGoals] = useState("");
   const [conversations, setConversations] = useState<StoredConversation[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
@@ -85,8 +88,10 @@ function App() {
         const fs = new TauriFsPort();
         await ensureKnowledgeTemplate(fs);
         setKnowledge(await loadKnowledge(fs));
+        await ensureGoalsTemplate(fs);
+        setGoals(await loadGoals(fs));
       } catch {
-        /* knowledge is optional */
+        /* knowledge and goals are optional */
       }
     })();
   }, []);
@@ -210,8 +215,15 @@ function App() {
           shell: new TauriShellPort(),
           clock: () => new Date().toISOString(),
           ...(settings.computerControlEnabled
-            ? { computer: new TauriComputerPort(), confirm: confirmAction }
+            ? { computer: new TauriComputerPort() }
             : {}),
+          confirm: settings.alwaysAllowTools.length > 0
+            ? (tool: string, args: Record<string, unknown>) =>
+                settings.alwaysAllowTools.includes(tool)
+                  ? Promise.resolve(true)
+                  : confirmAction(tool, args)
+            : confirmAction,
+          createCustomTool,
         },
         {
           maxSteps: settings.maxSteps,
@@ -219,6 +231,7 @@ function App() {
           shellEnabled: settings.shellEnabled,
           computerControlEnabled: settings.computerControlEnabled,
           knowledge,
+          goals,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
             onDelta: (t) => setLiveDraft((prev) => prev + t),
@@ -317,6 +330,18 @@ function App() {
       setPendingAction({ tool, args, resolve });
     });
   }, []);
+
+  const createCustomTool = useCallback(
+    async (tool: CustomTool) => {
+      const next = {
+        ...settings,
+        customTools: [...settings.customTools.filter((t) => t.name !== tool.name), tool],
+      };
+      setSettings(next);
+      saveSettings(next);
+    },
+    [settings]
+  );
 
   const exportConversation = useCallback(async () => {
     if (currentId === null) return;
@@ -421,6 +446,9 @@ function App() {
         <div className="sidebar-footer">
           <button className="btn" onClick={() => setFilesOpen(true)}>
             📁 Files
+          </button>
+          <button className="btn" onClick={() => setGoalsOpen(true)}>
+            🎯 Goals
           </button>
           <button className="btn" onClick={() => setKnowledgeOpen(true)}>
             📘 Knowledge
@@ -552,6 +580,20 @@ function App() {
       </main>
 
       {filesOpen && <FilesModal onClose={() => setFilesOpen(false)} />}
+      {goalsOpen && (
+        <KnowledgeModal
+          value={goals}
+          title="Goals & action plans"
+          hint="The assistant reviews these goals every conversation: tracks progress, updates statuses, and suggests next steps."
+          template={GOALS_TEMPLATE}
+          onClose={() => setGoalsOpen(false)}
+          onSave={async (value) => {
+            await new TauriFsPort().write("goals.md", value);
+            setGoals(value);
+            setGoalsOpen(false);
+          }}
+        />
+      )}
       {distillDraft !== null && (
         <div className="modal-backdrop" onClick={() => setDistillDraft(null)}>
           <div className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
@@ -594,13 +636,28 @@ function App() {
                 Decline
               </button>
               <button
+                className="btn"
+                onClick={() => {
+                  const next = {
+                    ...settings,
+                    alwaysAllowTools: [...settings.alwaysAllowTools, pendingAction.tool],
+                  };
+                  setSettings(next);
+                  saveSettings(next);
+                  pendingAction.resolve(true);
+                  setPendingAction(null);
+                }}
+              >
+                Always allow {pendingAction.tool}
+              </button>
+              <button
                 className="btn primary"
                 onClick={() => {
                   pendingAction.resolve(true);
                   setPendingAction(null);
                 }}
               >
-                Approve
+                Approve once
               </button>
             </div>
           </div>
@@ -721,20 +778,23 @@ function KnowledgeModal({
   value,
   onClose,
   onSave,
+  title = "Company knowledge",
+  hint = "The assistant reads this before every response. Keep it short and factual — your role, company facts, report preferences, standing instructions.",
+  template = KNOWLEDGE_TEMPLATE,
 }: {
   value: string;
   onClose: () => void;
   onSave: (value: string) => void;
+  title?: string;
+  hint?: string;
+  template?: string;
 }) {
   const [draft, setDraft] = useState(value);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal knowledge-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Company knowledge</h2>
-        <p className="muted small">
-          The assistant reads this before every response. Keep it short and factual —
-          your role, company facts, report preferences, standing instructions.
-        </p>
+        <h2>{title}</h2>
+        <p className="muted small">{hint}</p>
         <textarea
           className="knowledge-textarea"
           value={draft}
@@ -742,7 +802,7 @@ function KnowledgeModal({
           rows={16}
         />
         <div className="modal-actions">
-          <button className="btn" onClick={() => setDraft(KNOWLEDGE_TEMPLATE)}>
+          <button className="btn" onClick={() => setDraft(template)}>
             Reset template
           </button>
           <button className="btn" onClick={onClose}>

@@ -32,6 +32,7 @@ const settings: Settings = {
   customTools: [],
   shellEnabled: true,
   computerControlEnabled: false,
+  alwaysAllowTools: [],
 };
 
 const request: LLMRequest = {

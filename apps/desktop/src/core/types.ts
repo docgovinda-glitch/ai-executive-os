@@ -91,6 +91,7 @@ export interface Settings {
   customTools: CustomTool[];
   shellEnabled: boolean;
   computerControlEnabled: boolean;
+  alwaysAllowTools: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -102,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customTools: [],
   shellEnabled: true,
   computerControlEnabled: false,
+  alwaysAllowTools: [],
 };
 
 export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {
