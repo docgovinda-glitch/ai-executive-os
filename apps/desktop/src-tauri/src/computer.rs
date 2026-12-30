@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::BufWriter;
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -23,37 +22,27 @@ pub struct CaptureResult {
 
 /// Captures the primary monitor and writes a PNG under `workspace_dir/screenshots/`.
 pub fn capture_screen(workspace_dir: &Path, name: &str) -> Result<CaptureResult, ComputerError> {
-    let screen = screenshots::Screen::all()
+    let monitor = xcap::Monitor::all()
         .map_err(|e| ComputerError::Capture(e.to_string()))?
         .into_iter()
         .next()
         .ok_or_else(|| ComputerError::Capture("no monitor found".into()))?;
-    let image = screen
-        .capture_image_of_monitor()
+    let image = monitor
+        .capture_image()
         .map_err(|e| ComputerError::Capture(e.to_string()))?;
-    let width = image.width();
-    let height = image.height();
 
     let dir = workspace_dir.join("screenshots");
     fs::create_dir_all(&dir)?;
     let safe_name = if name.is_empty() { "shot".to_string() } else { name.to_string() };
     let path = dir.join(format!("{}.png", safe_name));
-
-    let file = fs::File::create(&path)?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| ComputerError::Capture(e.to_string()))?;
-    writer
-        .write_image_data(image.as_raw())
+    image
+        .to_png(&path)
         .map_err(|e| ComputerError::Capture(e.to_string()))?;
 
     Ok(CaptureResult {
         path: path.to_string_lossy().to_string(),
-        width,
-        height,
+        width: image.width(),
+        height: image.height(),
     })
 }
 
