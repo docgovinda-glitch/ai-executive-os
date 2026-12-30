@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
-import { createProvider } from "./core/providers";
+import { createProviderWithFallback } from "./core/fallback";
 import { GOALS_TEMPLATE, ensureGoalsTemplate, loadGoals } from "./core/goals";
 import { ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
 import {
@@ -175,6 +175,29 @@ function App() {
     setError(null);
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>(".search-form input")?.focus();
+      } else if (mod && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        newConversation();
+      } else if (e.key === "Escape") {
+        if (pendingAction) return;
+        setSettingsOpen(false);
+        setKnowledgeOpen(false);
+        setGoalsOpen(false);
+        setFilesOpen(false);
+        setDistillDraft(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newConversation, pendingAction]);
+
+
   const removeConversation = useCallback(
     async (id: number) => {
       const db = new SqlitePort(await getDb());
@@ -209,7 +232,17 @@ function App() {
         { role: "user", content: prompt },
       ];
 
-      const provider = createProvider(settings, providerFetch);
+      const provider = createProviderWithFallback(
+        settings,
+        providerFetch,
+        settings.fallbackEnabled
+          ? {
+              provider: settings.fallbackProvider,
+              model: settings.fallbackModel,
+              baseUrl: settings.fallbackBaseUrl,
+            }
+          : undefined
+      );
       const result = await runAgent(
         provider,
         history,
@@ -293,7 +326,17 @@ function App() {
           content: r.content,
         }));
       if (conversation.length === 0) return;
-      const provider = createProvider(settings, providerFetch);
+      const provider = createProviderWithFallback(
+        settings,
+        providerFetch,
+        settings.fallbackEnabled
+          ? {
+              provider: settings.fallbackProvider,
+              model: settings.fallbackModel,
+              baseUrl: settings.fallbackBaseUrl,
+            }
+          : undefined
+      );
       const distilled = await provider.complete({
         system: DISTILL_SYSTEM_PROMPT,
         tools: [],

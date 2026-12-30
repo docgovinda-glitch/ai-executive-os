@@ -36,6 +36,10 @@ const settings: Settings = {
   computerControlEnabled: false,
   alwaysAllowTools: [],
   mcpServers: [],
+  fallbackEnabled: false,
+  fallbackProvider: "ollama",
+  fallbackModel: "",
+  fallbackBaseUrl: "",
 };
 
 const request: LLMRequest = {

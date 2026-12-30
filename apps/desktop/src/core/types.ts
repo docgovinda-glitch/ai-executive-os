@@ -93,6 +93,10 @@ export interface Settings {
   computerControlEnabled: boolean;
   alwaysAllowTools: string[];
   mcpServers: McpServerConfig[];
+  fallbackEnabled: boolean;
+  fallbackProvider: "openai" | "anthropic" | "ollama";
+  fallbackModel: string;
+  fallbackBaseUrl: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -106,6 +110,10 @@ export const DEFAULT_SETTINGS: Settings = {
   computerControlEnabled: false,
   alwaysAllowTools: [],
   mcpServers: [],
+  fallbackEnabled: false,
+  fallbackProvider: "ollama",
+  fallbackModel: "",
+  fallbackBaseUrl: "",
 };
 
 export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {

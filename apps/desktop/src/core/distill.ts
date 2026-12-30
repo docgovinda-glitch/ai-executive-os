@@ -89,6 +89,13 @@ export function parseSettings(json: string): Settings | null {
               Boolean(s) && typeof s.name === "string" && typeof s.command === "string"
           )
         : [],
+      fallbackEnabled: parsed.fallbackEnabled === true,
+      fallbackProvider:
+        parsed.fallbackProvider === "openai" || parsed.fallbackProvider === "anthropic"
+          ? parsed.fallbackProvider
+          : "ollama",
+      fallbackModel: String(parsed.fallbackModel ?? ""),
+      fallbackBaseUrl: String(parsed.fallbackBaseUrl ?? ""),
     };
   } catch {
     return null;

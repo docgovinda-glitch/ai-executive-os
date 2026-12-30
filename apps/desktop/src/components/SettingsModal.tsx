@@ -104,6 +104,43 @@ export function SettingsModal({
           servers={draft.mcpServers}
           onChange={(servers) => setDraft({ ...draft, mcpServers: servers })}
         />
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={draft.fallbackEnabled}
+            onChange={(e) => setDraft({ ...draft, fallbackEnabled: e.currentTarget.checked })}
+          />
+          Enable fallback model (used automatically when the primary provider fails)
+        </label>
+        {draft.fallbackEnabled && (
+          <>
+            <label>
+              Fallback provider
+              <select
+                value={draft.fallbackProvider}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    fallbackProvider: e.currentTarget.value as Settings["fallbackProvider"],
+                  })
+                }
+              >
+                <option value="ollama">Ollama (local)</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+              </select>
+            </label>
+            <label>
+              Fallback model
+              <input
+                value={draft.fallbackModel}
+                list="model-presets"
+                placeholder="llama3.1"
+                onChange={(e) => setDraft({ ...draft, fallbackModel: e.currentTarget.value })}
+              />
+            </label>
+          </>
+        )}
         <p className="muted small">
           Settings and keys are stored locally on this device only.
         </p>
