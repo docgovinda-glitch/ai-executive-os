@@ -126,8 +126,13 @@ pub fn search_files_in_scope(
 mod tests {
     use super::*;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static TEST_SEQ: AtomicUsize = AtomicUsize::new(0);
+
     fn setup() -> (PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!("aeos-test-{}", std::process::id()));
+        let seq = TEST_SEQ.fetch_add(1, Ordering::SeqCst);
+        let root = std::env::temp_dir().join(format!("aeos-test-{}-{}", std::process::id(), seq));
         let sub = root.join("notes");
         fs::create_dir_all(&sub).unwrap();
         fs::write(sub.join("a.txt"), "Hello World").unwrap();
