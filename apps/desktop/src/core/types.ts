@@ -109,7 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {
   openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
   anthropic: ["claude-sonnet-4-5", "claude-haiku-4-5"],
-  ollama: ["llama3.1", "qwen2.5", "mistral"],
+  ollama: ["aeos-executive", "llama3.1", "qwen2.5", "mistral"],
 };
 
 export const DEFAULT_BASE_URLS: Record<Settings["provider"], string> = {

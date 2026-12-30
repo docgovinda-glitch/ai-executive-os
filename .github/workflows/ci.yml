@@ -23,6 +23,30 @@ jobs:
       - run: pnpm --filter ai-executive-os-desktop exec tsc --noEmit
       - run: pnpm --filter ai-executive-os-desktop build
 
+  training-scripts:
+    name: Model training pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m py_compile model-training/train.py
+      - name: Generate dataset and validate JSONL
+        run: |
+          cd apps/desktop
+          npx tsx ../../model-training/generate.ts --count 100 --out ../../dataset-ci.jsonl
+          python -c "
+          import json
+          lines = open('../../dataset-ci.jsonl').read().strip().split(chr(10))
+          assert len(lines) == 100
+          for line in lines:
+              sample = json.loads(line)
+              roles = [m['role'] for m in sample['messages']]
+              assert roles[0] == 'system' and roles[1] == 'user'
+          print('dataset OK')
+          "
+
   rust:
     name: Rust (build + test)
     runs-on: ubuntu-latest

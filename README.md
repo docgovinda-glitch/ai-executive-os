@@ -48,16 +48,26 @@ pnpm --filter ai-executive-os-desktop tauri build # build installers
 
 Rust unit tests: `cargo test` from `apps/desktop/src-tauri`.
 
+## Your own local model
+
+Train your private executive-assistant model on an 8 GB GPU with the
+pipeline in [`model-training/`](model-training/README.md): a tested dataset
+generator (the app's exact tool-calling protocol), a QLoRA fine-tune of
+Qwen2.5-3B-Instruct, GGUF export, and Ollama import — then select
+`aeos-executive` as the model in settings for a fully offline, zero-cost
+assistant.
+
 ## Structure
 
 - `apps/desktop` — desktop application
   - `src/core` — provider, agent, tools, storage, and adapter modules (unit-tested)
   - `src-tauri` — Rust backend commands and plugins
+- `model-training/` — local-model fine-tuning pipeline (dataset generator, QLoRA training, Ollama import)
 - `docs/` — architecture, planning documents, and ADRs
 
 ## Quality
 
-- 100 vitest tests (core, providers, tools, agent, knowledge, vision, approval gate, UI smoke) — all passing
+- 112 vitest tests (core, providers, tools, agent, knowledge, vision, approval gate, UI smoke) — all passing
 - 8 Rust unit tests (path scoping, symlink escape, shell executor) — all passing
 - CI on every PR: frontend test/typecheck/build + full Rust build and test
 - Release pipeline: `v*` tags build installers for macOS (ARM + Intel), Linux, and Windows
