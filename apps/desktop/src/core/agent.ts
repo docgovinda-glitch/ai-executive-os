@@ -1,10 +1,16 @@
 import { goalsBlock } from "./goals";
 import { knowledgeBlock } from "./knowledge";
-import { allToolDefinitions, executeTool, type ToolPorts } from "./tools";
+import {
+  allToolDefinitions,
+  executeTool,
+  gatherMcpTools,
+  type ToolPorts,
+} from "./tools";
 import type {
   ChatMessage,
   CustomTool,
   LLMProvider,
+  McpServerConfig,
   NativeChatMessage,
   NativeToolCall,
 } from "./types";
@@ -89,16 +95,21 @@ export async function runAgent(
     knowledge?: string;
     goals?: string;
     nativeTools?: boolean;
+    mcpServers?: McpServerConfig[];
   } = {}
 ): Promise<AgentRunResult> {
   const maxSteps = options.maxSteps ?? 8;
   const callbacks = options.callbacks ?? {};
   const customTools = options.customTools ?? [];
-  const tools = allToolDefinitions(
-    customTools,
-    options.shellEnabled ?? true,
-    options.computerControlEnabled ?? false
-  );
+  const mcpServers = options.mcpServers ?? [];
+  const tools = [
+    ...allToolDefinitions(
+      customTools,
+      options.shellEnabled ?? true,
+      options.computerControlEnabled ?? false
+    ),
+    ...(await gatherMcpTools(mcpServers, ports)),
+  ];
   const system = [
     SYSTEM_PROMPT,
     knowledgeBlock(options.knowledge ?? ""),
@@ -110,6 +121,7 @@ export async function runAgent(
     return runNativeAgent(provider, system, tools, history, ports, customTools, {
       maxSteps,
       callbacks,
+      mcpServers,
     });
   }
   const steps: AgentStep[] = [];
@@ -139,7 +151,7 @@ export async function runAgent(
       observation: null,
     };
     if (parsed.tool) {
-      const result = await executeTool(parsed.tool, parsed.args, ports, customTools);
+      const result = await executeTool(parsed.tool, parsed.args, ports, customTools, mcpServers);
       step.observation = result.ok ? result.output : `Tool error: ${result.output}`;
       messages.push({ role: "assistant", content: raw });
       messages.push({ role: "tool", content: step.observation });
@@ -170,9 +182,9 @@ async function runNativeAgent(
   history: ChatMessage[],
   ports: ToolPorts,
   customTools: CustomTool[],
-  options: { maxSteps: number; callbacks: AgentCallbacks }
+  options: { maxSteps: number; callbacks: AgentCallbacks; mcpServers: McpServerConfig[] }
 ): Promise<AgentRunResult> {
-  const { maxSteps, callbacks } = options;
+  const { maxSteps, callbacks, mcpServers } = options;
   const steps: AgentStep[] = [];
   const messages: NativeChatMessage[] = history.map((m) => ({
     role: m.role === "assistant" ? "assistant" : "user",
@@ -204,7 +216,7 @@ async function runNativeAgent(
     });
 
     for (const call of result.toolCalls) {
-      const toolResult = await executeTool(call.name, call.args, ports, customTools);
+      const toolResult = await executeTool(call.name, call.args, ports, customTools, mcpServers);
       const observation = toolResult.ok
         ? toolResult.output
         : `Tool error: ${toolResult.output}`;

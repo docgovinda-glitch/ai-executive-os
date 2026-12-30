@@ -35,6 +35,7 @@ const settings: Settings = {
   shellEnabled: true,
   computerControlEnabled: false,
   alwaysAllowTools: [],
+  mcpServers: [],
 };
 
 const request: LLMRequest = {

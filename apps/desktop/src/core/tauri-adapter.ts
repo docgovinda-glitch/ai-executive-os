@@ -7,6 +7,9 @@ import type {
   FetchLike,
   FsPort,
   HttpPort,
+  McpPort,
+  McpServerConfig,
+  McpTool,
   ShellOutput,
   ShellPort,
 } from "./types";
@@ -39,6 +42,15 @@ export class TauriComputerPort implements ComputerPort {
   }
   async pressKey(key: string) {
     await invoke<void>("press_key", { key });
+  }
+}
+
+export class TauriMcpPort implements McpPort {
+  async listTools(server: McpServerConfig) {
+    return invoke<McpTool[]>("mcp_list_tools", { server });
+  }
+  async callTool(server: McpServerConfig, tool: string, args: Record<string, unknown>) {
+    return invoke<string>("mcp_call_tool", { server, tool, arguments: args });
   }
 }
 

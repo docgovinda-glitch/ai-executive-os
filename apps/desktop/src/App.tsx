@@ -23,6 +23,7 @@ import {
   SqlitePort,
   TauriComputerPort,
   TauriFsPort,
+  TauriMcpPort,
   TauriHttpPort,
   TauriShellPort,
   getDb,
@@ -227,6 +228,7 @@ function App() {
                   : confirmAction(tool, args)
             : confirmAction,
           createCustomTool,
+          ...(settings.mcpServers.length > 0 ? { mcp: new TauriMcpPort() } : {}),
         },
         {
           maxSteps: settings.maxSteps,
@@ -235,6 +237,7 @@ function App() {
           computerControlEnabled: settings.computerControlEnabled,
           knowledge,
           goals,
+          mcpServers: settings.mcpServers,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
             onDelta: (t) => setLiveDraft((prev) => prev + t),

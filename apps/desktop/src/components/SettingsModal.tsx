@@ -3,6 +3,7 @@ import { parseSettings, settingsToJson } from "../core/distill";
 import { MODEL_PRESETS } from "../core/types";
 import type { Settings } from "../core/types";
 import { CustomToolsEditor } from "./CustomToolsEditor";
+import { McpServersEditor } from "./McpServersEditor";
 
 export function SettingsModal({
   settings,
@@ -98,6 +99,10 @@ export function SettingsModal({
         <CustomToolsEditor
           tools={draft.customTools}
           onChange={(tools) => setDraft({ ...draft, customTools: tools })}
+        />
+        <McpServersEditor
+          servers={draft.mcpServers}
+          onChange={(servers) => setDraft({ ...draft, mcpServers: servers })}
         />
         <p className="muted small">
           Settings and keys are stored locally on this device only.

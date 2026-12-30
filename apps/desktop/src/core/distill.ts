@@ -83,6 +83,12 @@ export function parseSettings(json: string): Settings | null {
       alwaysAllowTools: Array.isArray(parsed.alwaysAllowTools)
         ? parsed.alwaysAllowTools.filter((t): t is string => typeof t === "string")
         : [],
+      mcpServers: Array.isArray(parsed.mcpServers)
+        ? parsed.mcpServers.filter(
+            (s): s is Settings["mcpServers"][number] =>
+              Boolean(s) && typeof s.name === "string" && typeof s.command === "string"
+          )
+        : [],
     };
   } catch {
     return null;

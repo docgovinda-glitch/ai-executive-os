@@ -13,7 +13,7 @@ implementation differ, **this document is authoritative**.
 | Agent engine (ReAct) | ✅ JSON protocol **plus** native function calling (OpenAI/Anthropic); JSON remains the local-model path | `src/core/agent.ts` |
 | Tool system | ✅ Filesystem (workspace-scoped), shell (sandboxed), web search, web fetch with HTML→text cleaning, datetime, vision (screenshots to model) | `src/core/tools.ts`, `src/core/html.ts` |
 | Computer control | ✅ Screenshot, mouse, keyboard, scroll — opt-in, **every action approval-gated** (once/always/deny) | `src-tauri/src/computer.rs` |
-| Plugin system | ⚙️ Deliberately different from plan: instead of MCP, ships **custom HTTP tools** (user-defined and **agent-created** via `custom_tool_create`), with a real MCP client as future work | `src/core/tools.ts` |
+| Plugin system | ✅ **MCP stdio client implemented** (ADR-002 as planned): configure servers in settings, their tools register automatically as `mcp:server:tool` (JSON-RPC handshake, timeouts, offline-tolerant). Plus custom HTTP tools (user-defined and agent-created via `custom_tool_create`) | `src-tauri/src/mcp.rs`, `src/core/tools.ts` |
 | Local-first storage | ✅ SQLite (conversations/messages) + workspace files; API key in the **OS keychain**, not the plan's later "credential module" | `src/core/storage.ts`, `src-tauri/src/lib.rs` |
 | Memory | ✅ Beyond plan: knowledge base + goals/action plans + conversation distillation | `src/core/knowledge.ts`, `src/core/goals.ts`, `src/core/distill.ts` |
 | Streaming | ✅ SSE for OpenAI/Anthropic/JSON mode | `src/core/providers.ts`, `src/core/sse.ts` |
@@ -23,7 +23,6 @@ implementation differ, **this document is authoritative**.
 
 ## Not implemented (planned)
 
-- MCP plugin client (custom HTTP tools serve the extensibility need for now)
 - Browser automation beyond `http_fetch` + `screen_capture` vision
 - Voice mode, mobile apps, background/scheduled tasks
 

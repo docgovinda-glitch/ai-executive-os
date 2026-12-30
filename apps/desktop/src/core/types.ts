@@ -92,6 +92,7 @@ export interface Settings {
   shellEnabled: boolean;
   computerControlEnabled: boolean;
   alwaysAllowTools: string[];
+  mcpServers: McpServerConfig[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -104,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shellEnabled: true,
   computerControlEnabled: false,
   alwaysAllowTools: [],
+  mcpServers: [],
 };
 
 export const MODEL_PRESETS: Record<Settings["provider"], string[]> = {
@@ -146,6 +148,23 @@ export interface ShellPort {
 }
 
 export type Clock = () => string;
+
+export interface McpServerConfig {
+  name: string;
+  command: string;
+  args: string[];
+}
+
+export interface McpTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface McpPort {
+  listTools(server: McpServerConfig): Promise<McpTool[]>;
+  callTool(server: McpServerConfig, tool: string, args: Record<string, unknown>): Promise<string>;
+}
 
 export interface ComputerPort {
   captureScreen(name: string): Promise<{

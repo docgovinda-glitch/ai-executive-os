@@ -1,4 +1,5 @@
 import { htmlToText, looksLikeHtml } from "./html";
+import type { McpPort, McpServerConfig, McpTool } from "./types";
 import type {
   Clock,
   ComputerPort,
@@ -20,6 +21,38 @@ export interface ToolPorts {
   computer?: ComputerPort;
   confirm?: Confirm;
   createCustomTool?: (tool: CustomTool) => Promise<void>;
+  mcp?: McpPort;
+}
+
+export function mcpToolName(server: string, tool: string): string {
+  return `mcp:${server}:${tool}`;
+}
+
+/** Queries MCP servers for their tools; failures are skipped, never fatal. */
+export async function gatherMcpTools(
+  servers: McpServerConfig[],
+  ports: ToolPorts
+): Promise<ToolDefinition[]> {
+  const defs: ToolDefinition[] = [];
+  if (!ports.mcp) return defs;
+  for (const server of servers) {
+    try {
+      const tools: McpTool[] = await ports.mcp.listTools(server);
+      for (const tool of tools) {
+        defs.push({
+          name: mcpToolName(server.name, tool.name),
+          description: `[${server.name} plugin] ${tool.description}`,
+          parameters:
+            tool.inputSchema && typeof tool.inputSchema === "object"
+              ? tool.inputSchema
+              : { type: "object", properties: {} },
+        });
+      }
+    } catch {
+      /* server offline or incompatible — skip it */
+    }
+  }
+  return defs;
 }
 
 export const COMPUTER_TOOLS: ToolDefinition[] = [
@@ -300,7 +333,8 @@ export async function executeTool(
   name: string,
   args: Record<string, unknown>,
   ports: ToolPorts,
-  customTools: CustomTool[] = []
+  customTools: CustomTool[] = [],
+  mcpServers: McpServerConfig[] = []
 ): Promise<ToolResult> {
   try {
     if (COMPUTER_TOOL_NAMES.has(name)) {
@@ -416,6 +450,19 @@ export async function executeTool(
         };
       }
       default: {
+        if (name.startsWith("mcp:")) {
+          if (!ports.mcp) {
+            return { ok: false, output: "MCP plugins are not available." };
+          }
+          const [serverName, ...rest] = name.slice("mcp:".length).split(":");
+          const toolName = rest.join(":");
+          const server = mcpServers.find((s) => s.name === serverName);
+          if (!server) {
+            return { ok: false, output: `Unknown MCP server: ${serverName}` };
+          }
+          const output = await ports.mcp.callTool(server, toolName, args);
+          return { ok: true, output: output.slice(0, 20000) };
+        }
         if (name.startsWith("custom:")) {
           const toolName = name.slice("custom:".length);
           const tool = customTools.find((t) => t.name === toolName);

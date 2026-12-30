@@ -1,5 +1,6 @@
 mod computer;
 mod fs_scope;
+mod mcp;
 mod shell;
 
 use std::fs;
@@ -16,6 +17,20 @@ fn fs_write_base64(app: tauri::AppHandle, path: &str, base64_data: &str) -> Resu
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     std::fs::write(target, bytes).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn mcp_list_tools(server: mcp::McpServerConfig) -> Result<Vec<mcp::McpTool>, String> {
+    mcp::list_tools(&server).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn mcp_call_tool(
+    server: mcp::McpServerConfig,
+    tool: &str,
+    arguments: serde_json::Value,
+) -> Result<String, String> {
+    mcp::call_tool(&server, tool, arguments).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -133,6 +148,8 @@ pub fn run() {
             secret_set,
             secret_get,
             secret_delete,
+            mcp_list_tools,
+            mcp_call_tool,
             sh_run,
             screen_capture,
             mouse_click,
