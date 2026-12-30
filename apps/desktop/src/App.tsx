@@ -68,6 +68,7 @@ function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Awaited<ReturnType<typeof searchMessages>> | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [suggestDistill, setSuggestDistill] = useState(false);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -231,10 +232,14 @@ function App() {
         await addMessage(db, conversationId, "tool", step.observation ?? "");
       }
       setMessages((prev) => [...prev, { role: "user", content: prompt, steps: [] }]);
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: result.answer, steps: result.steps },
-      ]);
+      setMessages((prev) => {
+        const next: UiMessage[] = [
+          ...prev,
+          { role: "assistant", content: result.answer, steps: result.steps },
+        ];
+        if (next.filter((m) => m.role === "user").length >= 5) setSuggestDistill(true);
+        return next;
+      });
       if (result.error && result.error !== "aborted") setError(result.error);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -494,6 +499,26 @@ function App() {
         </div>
 
         {error && <div className="error-banner">{error}</div>}
+
+        {suggestDistill && !busy && currentId !== null && distillDraft === null && (
+          <div className="suggest-banner">
+            <span>That's a substantive conversation. Save its durable points to your knowledge base?</span>
+            <div className="composer-actions">
+              <button
+                className="btn small-btn"
+                onClick={() => {
+                  void distillConversation();
+                  setSuggestDistill(false);
+                }}
+              >
+                ✨ Distill now
+              </button>
+              <button className="btn small-btn" onClick={() => setSuggestDistill(false)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         <footer className="composer">
           <textarea

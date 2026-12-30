@@ -1,3 +1,4 @@
+import { htmlToText, looksLikeHtml } from "./html";
 import type {
   Clock,
   ComputerPort,
@@ -342,7 +343,8 @@ export async function executeTool(
           return { ok: false, output: "Only http(s) URLs are allowed." };
         }
         const body = await ports.http.fetch(url);
-        return { ok: true, output: body.slice(0, 20000) };
+        const output = looksLikeHtml(body) ? htmlToText(body, 12000) : body.slice(0, 20000);
+        return { ok: true, output };
       }
       case "web_search": {
         const query = str(args.query);
