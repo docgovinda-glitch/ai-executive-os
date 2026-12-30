@@ -57,6 +57,27 @@ fn press_key(key: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn secret_set(key: &str, value: &str) -> Result<(), String> {
+    keyring::Entry::new("ai-executive-os", key)
+        .and_then(|entry| entry.set_password(value))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn secret_get(key: &str) -> Result<String, String> {
+    let entry = keyring::Entry::new("ai-executive-os", key).map_err(|e| e.to_string())?;
+    entry.get_password().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn secret_delete(key: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new("ai-executive-os", key).map_err(|e| e.to_string())?;
+    entry
+        .delete_credential()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn workspace_dir(app: tauri::AppHandle) -> Result<String, String> {
     let dir = workspace_path(&app).map_err(|e| e.to_string())?;
     Ok(dir.to_string_lossy().to_string())
@@ -109,6 +130,9 @@ pub fn run() {
             fs_write,
             fs_search,
             fs_write_base64,
+            secret_set,
+            secret_get,
+            secret_delete,
             sh_run,
             screen_capture,
             mouse_click,

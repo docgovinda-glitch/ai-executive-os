@@ -2,13 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
 import { createProvider } from "./core/providers";
 import { GOALS_TEMPLATE, ensureGoalsTemplate, loadGoals } from "./core/goals";
-import { KNOWLEDGE_TEMPLATE, ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
+import { ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
 import {
   DISTILL_SYSTEM_PROMPT,
   distillMessages,
   mergeKnowledge,
-  parseSettings,
-  settingsToJson,
 } from "./core/distill";
 import { allToolDefinitions } from "./core/tools";
 import {
@@ -32,23 +30,22 @@ import {
   providerFetch,
   saveSettings,
 } from "./core/tauri-adapter";
-import { MODEL_PRESETS } from "./core/types";
+import { DEFAULT_SETTINGS } from "./core/types";
 import type {
   ChatMessage,
   CustomTool,
   Settings,
   StoredConversation,
 } from "./core/types";
+import { FilesModal } from "./components/FilesModal";
+import { KnowledgeModal } from "./components/KnowledgeModal";
+import { MessageBubble, type UiMessage } from "./components/MessageBubble";
+import { SkillChips } from "./components/SkillChips";
+import { SettingsModal } from "./components/SettingsModal";
 import "./App.css";
 
-interface UiMessage {
-  role: "user" | "assistant";
-  content: string;
-  steps: AgentStep[];
-}
-
 function App() {
-  const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledge, setKnowledge] = useState("");
@@ -74,6 +71,12 @@ function App() {
   const [suggestDistill, setSuggestDistill] = useState(false);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void (async () => {
+      setSettings(await loadSettings());
+    })();
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -338,7 +341,7 @@ function App() {
         customTools: [...settings.customTools.filter((t) => t.name !== tool.name), tool],
       };
       setSettings(next);
-      saveSettings(next);
+      void saveSettings(next);
     },
     [settings]
   );
@@ -499,13 +502,7 @@ function App() {
                 Ask me to research, draft documents, or organize files in your
                 workspace. Everything stays on this device.
               </p>
-              <div className="skill-chips">
-                {EXECUTIVE_SKILLS.map((skill) => (
-                  <button key={skill.label} className="btn chip" onClick={() => setInput(skill.prompt)}>
-                    {skill.label}
-                  </button>
-                ))}
-              </div>
+              <SkillChips onPick={setInput} />
             </div>
           )}
           {messages.map((m, i) => (
@@ -643,7 +640,7 @@ function App() {
                     alwaysAllowTools: [...settings.alwaysAllowTools, pendingAction.tool],
                   };
                   setSettings(next);
-                  saveSettings(next);
+                  void saveSettings(next);
                   pendingAction.resolve(true);
                   setPendingAction(null);
                 }}
@@ -680,358 +677,11 @@ function App() {
           onClose={() => setSettingsOpen(false)}
           onSave={(s) => {
             setSettings(s);
-            saveSettings(s);
+            void saveSettings(s);
             setSettingsOpen(false);
           }}
         />
       )}
-    </div>
-  );
-}
-
-const EXECUTIVE_SKILLS = [
-  { label: "Meeting prep", prompt: "Help me prepare for an upcoming meeting: create an agenda, a pre-read summary, and 5 sharp questions I should ask." },
-  { label: "Weekly report", prompt: "Draft my weekly executive report: progress, risks, decisions needed, and next week's priorities. Save it as a markdown file in the workspace." },
-  { label: "Email draft", prompt: "Draft a concise, professional email for me. Ask me for the recipient, topic, and tone if I have not given them." },
-  { label: "Market research", prompt: "Research a market or competitor for me: search the web, summarize the key findings, and save a briefing document in the workspace." },
-];
-
-function MessageBubble({
-  message,
-  live = false,
-}: {
-  message: UiMessage;
-  live?: boolean;
-}) {
-  return (
-    <div className={`bubble ${message.role}`}>
-      <div className="bubble-role">{message.role === "user" ? "You" : "Assistant"}</div>
-      <div className="bubble-content">{message.content}</div>
-      {message.steps.length > 0 && (
-        <details className="steps" open={live}>
-          <summary>Tool activity ({message.steps.length})</summary>
-          {message.steps.map((s, i) => (
-            <div key={i} className="step">
-              <span className="step-tool">{s.tool}</span>
-              {s.thought && <span className="step-thought">{s.thought}</span>}
-              {s.observation != null && (
-                <pre className="step-obs">{truncate(s.observation, 400)}</pre>
-              )}
-            </div>
-          ))}
-        </details>
-      )}
-    </div>
-  );
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
-}
-
-function FilesModal({ onClose }: { onClose: () => void }) {
-  const [entries, setEntries] = useState<{ name: string; is_dir: boolean; size: number }[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setEntries(await new TauriFsPort().list("."));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
-  }, []);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal knowledge-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Workspace files</h2>
-        <p className="muted small">
-          Everything the assistant has created lives here: documents, exports,
-          screenshots, uploads, and your knowledge base.
-        </p>
-        {error && <div className="error-banner">{error}</div>}
-        <div className="file-list">
-          {entries.length === 0 && !error && <p className="muted">Workspace is empty.</p>}
-          {entries.map((entry) => (
-            <div key={entry.name} className="file-row">
-              <span>{entry.is_dir ? "📁" : "📄"}</span>
-              <span className="file-name">{entry.name}</span>
-              <span className="muted small">
-                {entry.is_dir ? "" : `${Math.max(1, Math.round(entry.size / 1024))} KB`}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="modal-actions">
-          <button className="btn" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function KnowledgeModal({
-  value,
-  onClose,
-  onSave,
-  title = "Company knowledge",
-  hint = "The assistant reads this before every response. Keep it short and factual — your role, company facts, report preferences, standing instructions.",
-  template = KNOWLEDGE_TEMPLATE,
-}: {
-  value: string;
-  onClose: () => void;
-  onSave: (value: string) => void;
-  title?: string;
-  hint?: string;
-  template?: string;
-}) {
-  const [draft, setDraft] = useState(value);
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal knowledge-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{title}</h2>
-        <p className="muted small">{hint}</p>
-        <textarea
-          className="knowledge-textarea"
-          value={draft}
-          onChange={(e) => setDraft(e.currentTarget.value)}
-          rows={16}
-        />
-        <div className="modal-actions">
-          <button className="btn" onClick={() => setDraft(template)}>
-            Reset template
-          </button>
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary" onClick={() => onSave(draft)}>
-            Save
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CustomToolsEditor({
-  tools,
-  onChange,
-}: {
-  tools: CustomTool[];
-  onChange: (tools: CustomTool[]) => void;
-}) {
-  const update = (index: number, patch: Partial<CustomTool>) => {
-    onChange(tools.map((t, i) => (i === index ? { ...t, ...patch } : t)));
-  };
-  const add = () => {
-    onChange([
-      ...tools,
-      {
-        name: "",
-        description: "",
-        method: "GET",
-        urlTemplate: "",
-        headers: {},
-        bodyTemplate: "",
-      },
-    ]);
-  };
-  const remove = (index: number) => onChange(tools.filter((_, i) => i !== index));
-  return (
-    <div className="custom-tools">
-      <div className="custom-tools-header">
-        <strong>Custom HTTP tools</strong>
-        <button type="button" className="btn small-btn" onClick={add}>
-          + Add tool
-        </button>
-      </div>
-      <p className="muted small">
-        Call any HTTP API as an agent tool. Use &#123;&#123;param&#125;&#125; placeholders in
-        the URL or body; the agent fills them from its arguments.
-      </p>
-      {tools.map((tool, i) => (
-        <div key={i} className="custom-tool-row">
-          <div className="custom-tool-grid">
-            <input
-              value={tool.name}
-              placeholder="name (e.g. stock_price)"
-              onChange={(e) => update(i, { name: e.currentTarget.value })}
-            />
-            <select
-              value={tool.method}
-              onChange={(e) =>
-                update(i, { method: e.currentTarget.value as CustomTool["method"] })
-              }
-            >
-              <option value="GET">GET</option>
-              <option value="POST">POST</option>
-            </select>
-            <input
-              value={tool.description}
-              placeholder="description for the agent"
-              onChange={(e) => update(i, { description: e.currentTarget.value })}
-            />
-            <input
-              value={tool.urlTemplate}
-              placeholder="https://api.example.com/quote?symbol={{symbol}}"
-              onChange={(e) => update(i, { urlTemplate: e.currentTarget.value })}
-            />
-            <input
-              value={tool.bodyTemplate}
-              placeholder='POST body template, e.g. {"q": "{{query}}"}'
-              onChange={(e) => update(i, { bodyTemplate: e.currentTarget.value })}
-            />
-          </div>
-          <button type="button" className="btn small-btn" onClick={() => remove(i)}>
-            Remove
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function SettingsModal({
-  settings,
-  onClose,
-  onSave,
-}: {
-  settings: Settings;
-  onClose: () => void;
-  onSave: (s: Settings) => void;
-}) {
-  const [draft, setDraft] = useState<Settings>(settings);
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h2>Settings</h2>
-        <label>
-          Provider
-          <select
-            value={draft.provider}
-            onChange={(e) =>
-              setDraft({ ...draft, provider: e.currentTarget.value as Settings["provider"] })
-            }
-          >
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="ollama">Ollama (local)</option>
-          </select>
-        </label>
-        <label>
-          Model
-          <input
-            value={draft.model}
-            list="model-presets"
-            placeholder="gpt-4o-mini"
-            onChange={(e) => setDraft({ ...draft, model: e.currentTarget.value })}
-          />
-          <datalist id="model-presets">
-            {MODEL_PRESETS[draft.provider].map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </label>
-        {draft.provider !== "ollama" && (
-          <label>
-            API key
-            <input
-              type="password"
-              value={draft.apiKey}
-              placeholder="sk-…"
-              onChange={(e) => setDraft({ ...draft, apiKey: e.currentTarget.value })}
-            />
-          </label>
-        )}
-        <label>
-          Base URL (optional override)
-          <input
-            value={draft.baseUrl}
-            placeholder="https://api.openai.com/v1"
-            onChange={(e) => setDraft({ ...draft, baseUrl: e.currentTarget.value })}
-          />
-        </label>
-        <label>
-          Max reasoning steps
-          <input
-            type="number"
-            min={1}
-            max={32}
-            value={draft.maxSteps}
-            onChange={(e) =>
-              setDraft({ ...draft, maxSteps: Number(e.currentTarget.value) || 8 })
-            }
-          />
-        </label>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={draft.shellEnabled}
-            onChange={(e) => setDraft({ ...draft, shellEnabled: e.currentTarget.checked })}
-          />
-          Enable shell tool (runs commands inside the workspace, 30s timeout)
-        </label>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={draft.computerControlEnabled}
-            onChange={(e) =>
-              setDraft({ ...draft, computerControlEnabled: e.currentTarget.checked })
-            }
-          />
-          Enable computer control (mouse, keyboard, screenshots — every action requires
-          your approval)
-        </label>
-        <CustomToolsEditor
-          tools={draft.customTools}
-          onChange={(tools) => setDraft({ ...draft, customTools: tools })}
-        />
-        <p className="muted small">
-          Settings and keys are stored locally on this device only.
-        </p>
-        <div className="custom-tools-header">
-          <strong>Backup</strong>
-          <div className="modal-actions" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn small-btn"
-              onClick={() => {
-                void navigator.clipboard?.writeText(settingsToJson(draft));
-              }}
-            >
-              Copy JSON
-            </button>
-            <label className="btn small-btn" style={{ position: "relative" }}>
-              Import JSON
-              <input
-                type="file"
-                accept="application/json"
-                style={{ position: "absolute", inset: 0, opacity: 0 }}
-                onChange={async (e) => {
-                  const file = e.currentTarget.files?.[0];
-                  if (!file) return;
-                  const parsed = parseSettings(await file.text());
-                  if (parsed) setDraft(parsed);
-                  else alert("Invalid settings file");
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-          </div>
-        </div>
-        <div className="modal-actions">
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary" onClick={() => onSave(draft)}>
-            Save
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

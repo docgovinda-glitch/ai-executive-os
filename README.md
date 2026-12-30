@@ -76,4 +76,4 @@ assistant.
 
 - The app enforces a strict CSP (see `tauri.conf.json`).
 - File tools cannot escape the workspace directory (enforced in Rust, unit-tested).
-- LLM API keys are stored locally on the device only.
+- LLM API keys are stored in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — never in plain files.

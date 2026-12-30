@@ -121,17 +121,54 @@ export class TauriShellPort implements ShellPort {
 }
 
 const SETTINGS_KEY = "ai-executive-os.settings";
+const SECRET_API_KEY = "api_key";
 
-export function loadSettings(): Settings {
+/**
+ * Reads settings from localStorage; the API key comes from the OS keychain.
+ * Migrates legacy keys found in localStorage into the keychain.
+ */
+export async function loadSettings(): Promise<Settings> {
+  let stored: Partial<Settings> = {};
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) stored = JSON.parse(raw) as Partial<Settings>;
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    /* fall through to defaults */
   }
+  const legacyKey = typeof stored.apiKey === "string" ? stored.apiKey : "";
+  let apiKey = "";
+  try {
+    apiKey = await invoke<string>("secret_get", { key: SECRET_API_KEY });
+  } catch {
+    apiKey = "";
+  }
+  if (!apiKey && legacyKey) {
+    apiKey = legacyKey;
+    try {
+      await invoke("secret_set", { key: SECRET_API_KEY, value: legacyKey });
+      const safe = { ...stored, apiKey: "" };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(safe));
+    } catch {
+      /* keychain unavailable — keep legacy behavior */
+    }
+  }
+  return { ...DEFAULT_SETTINGS, ...stored, apiKey };
 }
 
-export function saveSettings(settings: Settings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+/**
+ * Persists settings; the API key is stored in the OS keychain and redacted
+ * from localStorage.
+ */
+export async function saveSettings(settings: Settings): Promise<void> {
+  const { apiKey, ...rest } = settings;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...rest, apiKey: "" }));
+  try {
+    if (apiKey) {
+      await invoke("secret_set", { key: SECRET_API_KEY, value: apiKey });
+    } else {
+      await invoke("secret_delete", { key: SECRET_API_KEY }).catch(() => undefined);
+    }
+  } catch {
+    /* keychain unavailable — settings saved without the key */
+  }
 }

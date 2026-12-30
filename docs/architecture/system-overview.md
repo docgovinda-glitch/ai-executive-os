@@ -1,3 +1,7 @@
+> **Status note (2026-01):** This folder describes the original design plan.
+> The codebase has since diverged in places. See [`docs/AS-BUILT.md`](../AS-BUILT.md)
+> for the authoritative map of what is implemented and how it differs.
+
 # System Overview
 
 ## Vision

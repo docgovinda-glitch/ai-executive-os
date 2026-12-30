@@ -150,3 +150,37 @@ fn parse_key(name: &str) -> Result<enigo::Key, ComputerError> {
     };
     Ok(key)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_keys() {
+        assert!(matches!(parse_key("enter"), Ok(enigo::Key::Return)));
+        assert!(matches!(parse_key("ESC"), Ok(enigo::Key::Escape)));
+        assert!(matches!(parse_key("a"), Ok(enigo::Key::Unicode('a'))));
+        assert!(matches!(parse_key("  tab "), Ok(enigo::Key::Tab)));
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        assert!(parse_key("ctrl+a").is_err());
+        assert!(parse_key("notakey").is_err());
+        assert!(parse_key("").is_err());
+    }
+
+    #[test]
+    fn parses_mouse_buttons() {
+        assert!(matches!(parse_button("left"), Ok(enigo::Button::Left)));
+        assert!(matches!(parse_button("RIGHT"), Ok(enigo::Button::Right)));
+        assert!(matches!(parse_button(""), Ok(enigo::Button::Left)));
+        assert!(parse_button("back").is_err());
+    }
+
+    #[test]
+    fn rejects_missing_capture_directory() {
+        let result = capture_screen(Path::new("/nonexistent-dir-xyz"), "x");
+        assert!(matches!(result, Err(ComputerError::Capture(_))));
+    }
+}
