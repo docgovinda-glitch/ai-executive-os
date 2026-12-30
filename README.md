@@ -11,6 +11,8 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Streaming responses** — replies render live as the model generates them (SSE streaming for OpenAI, Anthropic, and Ollama)
 - **Multi-provider LLM support**: OpenAI, Anthropic, and Ollama (local), with base-URL overrides
 - **Built-in tools**: workspace filesystem (list/read/write/search), shell (sandboxed, 30s timeout), web search (DuckDuckGo), web fetch, and current date/time
+- **HTML→text cleaning**: fetched pages are stripped of scripts/styles/chrome and converted to compact markdown-style text — cheaper and clearer for the model
+- **Distill suggestion**: after substantive conversations, the app offers to extract durable knowledge into the knowledge base
 - **Custom HTTP tools**: add any HTTP API as an agent tool with URL/body templates (`{{param}}` placeholders) — plugin-lite extensibility without code
 - **Executive skills**: one-click prompt templates (meeting prep, weekly report, email draft, market research)
 - **Company knowledge base**: persistent knowledge file the assistant reads before every response (role, company facts, preferences, standing instructions)
