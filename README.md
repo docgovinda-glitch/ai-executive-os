@@ -21,6 +21,8 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Transient-error retry**: provider calls retry once on network errors, 429, and 5xx
 - **Native function calling**: OpenAI and Anthropic use their native tool-calling APIs (more reliable); the JSON protocol remains the fallback for local models
 - **Conversation export**: save any chat as Markdown into the workspace
+- **Conversation search**: full-text search across all history with jump-to-conversation results
+- **Workspace file browser**: view everything the assistant has created (documents, exports, screenshots, uploads, knowledge)
 - **Local-first persistence**: conversations and messages stored in SQLite on the device
 - **Sandboxed workspace**: all file tools are confined to an app-managed workspace directory with path-escape protection
 - **Privacy**: no telemetry, no analytics; settings and keys stay on the device

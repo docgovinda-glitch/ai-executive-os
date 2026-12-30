@@ -17,6 +17,7 @@ import {
   getMessages,
   initSchema,
   listConversations,
+  searchMessages,
   titleFromPrompt,
 } from "./core/storage";
 import {
@@ -64,6 +65,9 @@ function App() {
     resolve: (ok: boolean) => void;
   } | null>(null);
   const [distillDraft, setDistillDraft] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Awaited<ReturnType<typeof searchMessages>> | null>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -289,6 +293,20 @@ function App() {
     setDistillDraft(null);
   }, [distillDraft, knowledge]);
 
+  const runSearch = useCallback(async () => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults(null);
+      return;
+    }
+    try {
+      const db = new SqlitePort(await getDb());
+      setSearchResults(await searchMessages(db, q));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [searchQuery]);
+
   const confirmAction = useCallback((tool: string, args: Record<string, unknown>) => {
     return new Promise<boolean>((resolve) => {
       setPendingAction({ tool, args, resolve });
@@ -323,7 +341,57 @@ function App() {
           <button className="btn primary" onClick={newConversation}>
             + New chat
           </button>
+          <form
+            className="search-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runSearch();
+            }}
+          >
+            <input
+              value={searchQuery}
+              placeholder="Search all conversations…"
+              onChange={(e) => {
+                setSearchQuery(e.currentTarget.value);
+                if (!e.currentTarget.value.trim()) setSearchResults(null);
+              }}
+            />
+          </form>
         </div>
+        {searchResults && (
+          <div className="search-results">
+            <div className="search-results-header">
+              <span>
+                {searchResults.length === 0
+                  ? "No matches"
+                  : `${searchResults.length} match${searchResults.length === 1 ? "" : "es"}`}
+              </span>
+              <button
+                className="btn small-btn"
+                onClick={() => {
+                  setSearchResults(null);
+                  setSearchQuery("");
+                }}
+              >
+                Clear
+              </button>
+            </div>
+            {searchResults.map((hit, i) => (
+              <button
+                key={i}
+                className="search-hit"
+                onClick={() => {
+                  void openConversation(hit.conversation_id);
+                  setSearchResults(null);
+                  setSearchQuery("");
+                }}
+              >
+                <span className="search-hit-title">{hit.title}</span>
+                <span className="search-hit-excerpt">{hit.excerpt}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <ul className="conversation-list">
           {conversations.map((c) => (
             <li
@@ -346,6 +414,9 @@ function App() {
           ))}
         </ul>
         <div className="sidebar-footer">
+          <button className="btn" onClick={() => setFilesOpen(true)}>
+            📁 Files
+          </button>
           <button className="btn" onClick={() => setKnowledgeOpen(true)}>
             📘 Knowledge
           </button>
@@ -455,6 +526,7 @@ function App() {
         </footer>
       </main>
 
+      {filesOpen && <FilesModal onClose={() => setFilesOpen(false)} />}
       {distillDraft !== null && (
         <div className="modal-backdrop" onClick={() => setDistillDraft(null)}>
           <div className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
@@ -573,6 +645,51 @@ function MessageBubble({
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function FilesModal({ onClose }: { onClose: () => void }) {
+  const [entries, setEntries] = useState<{ name: string; is_dir: boolean; size: number }[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        setEntries(await new TauriFsPort().list("."));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  }, []);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal knowledge-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Workspace files</h2>
+        <p className="muted small">
+          Everything the assistant has created lives here: documents, exports,
+          screenshots, uploads, and your knowledge base.
+        </p>
+        {error && <div className="error-banner">{error}</div>}
+        <div className="file-list">
+          {entries.length === 0 && !error && <p className="muted">Workspace is empty.</p>}
+          {entries.map((entry) => (
+            <div key={entry.name} className="file-row">
+              <span>{entry.is_dir ? "📁" : "📄"}</span>
+              <span className="file-name">{entry.name}</span>
+              <span className="muted small">
+                {entry.is_dir ? "" : `${Math.max(1, Math.round(entry.size / 1024))} KB`}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function KnowledgeModal({

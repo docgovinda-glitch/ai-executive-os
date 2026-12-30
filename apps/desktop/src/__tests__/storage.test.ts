@@ -6,6 +6,7 @@ import {
   getMessages,
   initSchema,
   listConversations,
+  searchMessages,
   titleFromPrompt,
 } from "../core/storage";
 import type { DbPort } from "../core/types";
@@ -51,6 +52,21 @@ function memoryDb(): DbPort {
       }
       if (s.startsWith("SELECT ID, TITLE")) {
         return [...data.conversations].reverse() as T[];
+      }
+      if (s.startsWith("SELECT M.CONVERSATION_ID")) {
+        const params0 = String(params[0] ?? "").replace(/^%|%$/g, "").toLowerCase();
+        const hits = data.messages
+          .filter((m) => m.content.toLowerCase().includes(params0))
+          .map((m) => ({
+            conversation_id: m.conversation_id,
+            title:
+              data.conversations.find((c) => c.id === m.conversation_id)?.title ?? "",
+            role: m.role,
+            excerpt: m.content.slice(0, 200),
+          }))
+          .reverse()
+          .slice(0, Number(params[1] ?? 50));
+        return hits as T[];
       }
       if (s.startsWith("SELECT ID, CONVERSATION_ID")) {
         return data.messages
@@ -99,5 +115,30 @@ describe("storage", () => {
     expect(titleFromPrompt(long)).toHaveLength(60);
     expect(titleFromPrompt("short prompt")).toBe("short prompt");
     expect(titleFromPrompt("   ")).toBe("New conversation");
+  });
+});
+
+describe("searchMessages", () => {
+  it("finds matching messages with title and excerpt", async () => {
+    const db = memoryDb();
+    await initSchema(db);
+    const id1 = await createConversation(db, "Q3 strategy");
+    const id2 = await createConversation(db, "Board report");
+    await addMessage(db, id1, "user", "What is our Q3 revenue target?");
+    await addMessage(db, id2, "user", "Draft the board deck");
+    const hits = await searchMessages(db, "board");
+    expect(hits).toHaveLength(1);
+    expect(hits[0].conversation_id).toBe(id2);
+    expect(hits[0].title).toBe("Board report");
+    expect(hits[0].excerpt).toContain("board deck");
+  });
+
+  it("is case-insensitive and skips empty queries", async () => {
+    const db = memoryDb();
+    await initSchema(db);
+    const id = await createConversation(db, "notes");
+    await addMessage(db, id, "assistant", "The Revenue number is 42M");
+    expect(await searchMessages(db, "")).toEqual([]);
+    expect((await searchMessages(db, "revenue")).length).toBeGreaterThanOrEqual(1);
   });
 });

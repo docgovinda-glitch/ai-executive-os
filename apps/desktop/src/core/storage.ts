@@ -66,6 +66,29 @@ export async function getMessages(
   );
 }
 
+export interface MessageHit {
+  conversation_id: number;
+  title: string;
+  role: string;
+  excerpt: string;
+}
+
+export async function searchMessages(
+  db: DbPort,
+  query: string,
+  limit = 50
+): Promise<MessageHit[]> {
+  const needle = `%${query.trim()}%`;
+  if (query.trim() === "") return [];
+  return db.select<MessageHit>(
+    `SELECT m.conversation_id, c.title, m.role, substr(m.content, 1, 200) AS excerpt
+     FROM messages m JOIN conversations c ON c.id = m.conversation_id
+     WHERE m.content LIKE ? ESCAPE '\'
+     ORDER BY m.id DESC LIMIT ?`,
+    [needle, limit]
+  );
+}
+
 export function titleFromPrompt(prompt: string): string {
   const trimmed = prompt.trim().replace(/\s+/g, " ");
   return trimmed.length > 60 ? `${trimmed.slice(0, 57)}...` : trimmed || "New conversation";
