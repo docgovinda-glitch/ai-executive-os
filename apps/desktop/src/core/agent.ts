@@ -1,5 +1,12 @@
+import { knowledgeBlock } from "./knowledge";
 import { allToolDefinitions, executeTool, type ToolPorts } from "./tools";
-import type { ChatMessage, CustomTool, LLMProvider } from "./types";
+import type {
+  ChatMessage,
+  CustomTool,
+  LLMProvider,
+  NativeChatMessage,
+  NativeToolCall,
+} from "./types";
 
 export interface AgentStep {
   thought: string;
@@ -74,12 +81,23 @@ export async function runAgent(
     callbacks?: AgentCallbacks;
     customTools?: CustomTool[];
     shellEnabled?: boolean;
+    knowledge?: string;
+    nativeTools?: boolean;
   } = {}
 ): Promise<AgentRunResult> {
   const maxSteps = options.maxSteps ?? 8;
   const callbacks = options.callbacks ?? {};
   const customTools = options.customTools ?? [];
   const tools = allToolDefinitions(customTools, options.shellEnabled ?? true);
+  const system = [SYSTEM_PROMPT, knowledgeBlock(options.knowledge ?? "")]
+    .filter(Boolean)
+    .join("\n\n");
+  if (provider.completeNative && options.nativeTools !== false) {
+    return runNativeAgent(provider, system, tools, history, ports, customTools, {
+      maxSteps,
+      callbacks,
+    });
+  }
   const steps: AgentStep[] = [];
   const messages: ChatMessage[] = [...history];
 
@@ -89,7 +107,7 @@ export async function runAgent(
     }
     const raw = await provider.complete({
       messages,
-      system: SYSTEM_PROMPT,
+      system,
       tools,
       onDelta: callbacks.onDelta,
     });
@@ -128,4 +146,76 @@ export async function runAgent(
     steps,
     error: "max_steps",
   };
+}
+
+
+async function runNativeAgent(
+  provider: LLMProvider,
+  system: string,
+  tools: ReturnType<typeof allToolDefinitions>,
+  history: ChatMessage[],
+  ports: ToolPorts,
+  customTools: CustomTool[],
+  options: { maxSteps: number; callbacks: AgentCallbacks }
+): Promise<AgentRunResult> {
+  const { maxSteps, callbacks } = options;
+  const steps: AgentStep[] = [];
+  const messages: NativeChatMessage[] = history.map((m) => ({
+    role: m.role === "assistant" ? "assistant" : "user",
+    content: m.content,
+  }));
+
+  for (let i = 0; i < maxSteps; i++) {
+    if (callbacks.shouldStop?.()) {
+      return { answer: "Stopped by user.", steps, error: "aborted" };
+    }
+    const result = await provider.completeNative!({ messages, system, tools });
+    if (result.content) callbacks.onDelta?.(result.content);
+
+    if (result.toolCalls.length === 0) {
+      if (result.content.trim()) {
+        return { answer: result.content, steps };
+      }
+      return {
+        answer: "The model returned an empty response. Please try again.",
+        steps,
+        error: "empty_response",
+      };
+    }
+
+    messages.push({
+      role: "assistant",
+      content: result.content,
+      toolCalls: result.toolCalls,
+    });
+
+    for (const call of result.toolCalls) {
+      const toolResult = await executeTool(call.name, call.args, ports, customTools);
+      const observation = toolResult.ok
+        ? toolResult.output
+        : `Tool error: ${toolResult.output}`;
+      const step: AgentStep = {
+        thought: result.content,
+        tool: call.name,
+        args: call.args,
+        observation,
+      };
+      steps.push(step);
+      callbacks.onStep?.(step);
+      messages.push({ role: "tool", content: observation, toolCallId: call.id });
+    }
+  }
+
+  return {
+    answer:
+      "I reached the maximum number of reasoning steps without a final answer. Please rephrase or continue.",
+    steps,
+    error: "max_steps",
+  };
+}
+
+export function nativeToolCallsFrom(
+  calls: { id: string; name: string; args: Record<string, unknown> }[]
+): NativeToolCall[] {
+  return calls.map((c, i) => ({ id: c.id || `call_${i}`, name: c.name, args: c.args }));
 }

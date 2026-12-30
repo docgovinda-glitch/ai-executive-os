@@ -25,9 +25,36 @@ export interface LLMRequest {
   onDelta?: (text: string) => void;
 }
 
+export interface NativeToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface NativeResult {
+  content: string;
+  toolCalls: NativeToolCall[];
+}
+
+export interface NativeChatMessage {
+  role: "user" | "assistant" | "tool";
+  content: string;
+  toolCalls?: NativeToolCall[];
+  toolCallId?: string;
+}
+
+export interface NativeRequest {
+  messages: NativeChatMessage[];
+  system: string;
+  tools: ToolDefinition[];
+  maxTokens?: number;
+  temperature?: number;
+}
+
 export interface LLMProvider {
   readonly name: string;
   complete(request: LLMRequest): Promise<string>;
+  completeNative?(request: NativeRequest): Promise<NativeResult>;
 }
 
 export interface StreamResponse {

@@ -407,3 +407,25 @@ body {
   align-items: center;
   gap: 8px !important;
 }
+
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.knowledge-modal {
+  width: 560px;
+}
+
+.knowledge-textarea {
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+}

@@ -13,6 +13,8 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Built-in tools**: workspace filesystem (list/read/write/search), shell (sandboxed, 30s timeout), web search (DuckDuckGo), web fetch, and current date/time
 - **Custom HTTP tools**: add any HTTP API as an agent tool with URL/body templates (`{{param}}` placeholders) — plugin-lite extensibility without code
 - **Executive skills**: one-click prompt templates (meeting prep, weekly report, email draft, market research)
+- **Company knowledge base**: persistent knowledge file the assistant reads before every response (role, company facts, preferences, standing instructions)
+- **Native function calling**: OpenAI and Anthropic use their native tool-calling APIs (more reliable); the JSON protocol remains the fallback for local models
 - **Conversation export**: save any chat as Markdown into the workspace
 - **Local-first persistence**: conversations and messages stored in SQLite on the device
 - **Sandboxed workspace**: all file tools are confined to an app-managed workspace directory with path-escape protection

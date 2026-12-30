@@ -4,7 +4,12 @@ import {
   type FetchResponseLike,
   type LLMProvider,
   type LLMRequest,
+  type NativeChatMessage,
+  type NativeRequest,
+  type NativeResult,
+  type NativeToolCall,
   type Settings,
+  type ToolDefinition,
   DEFAULT_BASE_URLS,
 } from "./types";
 
@@ -66,6 +71,10 @@ export class OpenAIProvider implements LLMProvider {
     private readonly fetchLike: FetchLike
   ) {}
 
+  completeNative(request: NativeRequest): Promise<NativeResult> {
+    return completeOpenAiNative(this.settings, this.fetchLike, request);
+  }
+
   async complete(request: LLMRequest): Promise<string> {
     const base =
       this.settings.baseUrl || DEFAULT_BASE_URLS[this.settings.provider] || DEFAULT_BASE_URLS.openai;
@@ -120,6 +129,10 @@ export class AnthropicProvider implements LLMProvider {
     private readonly settings: Settings,
     private readonly fetchLike: FetchLike
   ) {}
+
+  completeNative(request: NativeRequest): Promise<NativeResult> {
+    return completeAnthropicNative(this.settings, this.fetchLike, request);
+  }
 
   async complete(request: LLMRequest): Promise<string> {
     const base = this.settings.baseUrl || DEFAULT_BASE_URLS.anthropic;
@@ -192,4 +205,171 @@ export function createProvider(settings: Settings, fetchLike: FetchLike): LLMPro
     default:
       return new OpenAIProvider(settings, fetchLike);
   }
+}
+
+
+function openAiTools(tools: ToolDefinition[]) {
+  return tools.map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
+}
+
+function anthropicTools(tools: ToolDefinition[]) {
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.parameters,
+  }));
+}
+
+function parseJsonArgs(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== "string" || raw.trim() === "") return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function emptyFallbackIds(tools: ToolDefinition[]): Record<string, string> {
+  return Object.fromEntries(tools.map((_, i) => [String(i), `call_${i}`]));
+}
+
+export async function completeOpenAiNative(
+  settings: Settings,
+  fetchLike: FetchLike,
+  request: NativeRequest
+): Promise<NativeResult> {
+  const base =
+    settings.baseUrl || DEFAULT_BASE_URLS[settings.provider] || DEFAULT_BASE_URLS.openai;
+  const wireMessages: unknown[] = [
+    { role: "system", content: request.system },
+    ...request.messages.map((m: NativeChatMessage) => {
+      if (m.role === "assistant") {
+        return {
+          role: "assistant",
+          content: m.content || null,
+          ...(m.toolCalls?.length
+            ? {
+                tool_calls: m.toolCalls.map((c) => ({
+                  id: c.id,
+                  type: "function",
+                  function: { name: c.name, arguments: JSON.stringify(c.args) },
+                })),
+              }
+            : {}),
+        };
+      }
+      if (m.role === "tool") {
+        return { role: "tool", tool_call_id: m.toolCallId ?? "", content: m.content };
+      }
+      return { role: "user", content: m.content };
+    }),
+  ];
+  const res = await fetchLike(`${base}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(settings.apiKey ? { Authorization: `Bearer ${settings.apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: settings.model,
+      temperature: request.temperature ?? 0.2,
+      max_tokens: request.maxTokens ?? 2048,
+      messages: wireMessages,
+      tools: openAiTools(request.tools),
+      tool_choice: "auto",
+    }),
+  });
+  if (!res.ok) await readError(res);
+  const data = JSON.parse(await res.text()) as {
+    choices: {
+      message: {
+        content: string | null;
+        tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+      };
+    }[];
+  };
+  const message = data.choices[0]?.message;
+  return {
+    content: message?.content ?? "",
+    toolCalls: (message?.tool_calls ?? []).map((c) => ({
+      id: c.id,
+      name: c.function.name,
+      args: parseJsonArgs(c.function.arguments),
+    })),
+  };
+}
+
+export async function completeAnthropicNative(
+  settings: Settings,
+  fetchLike: FetchLike,
+  request: NativeRequest
+): Promise<NativeResult> {
+  const base = settings.baseUrl || DEFAULT_BASE_URLS.anthropic;
+  const wireMessages: unknown[] = [];
+  for (const m of request.messages) {
+    if (m.role === "user") {
+      wireMessages.push({ role: "user", content: [{ type: "text", text: m.content }] });
+    } else if (m.role === "assistant") {
+      const blocks: unknown[] = [];
+      if (m.content) blocks.push({ type: "text", text: m.content });
+      for (const c of m.toolCalls ?? []) {
+        blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.args });
+      }
+      wireMessages.push({ role: "assistant", content: blocks });
+    } else {
+      const previous = wireMessages[wireMessages.length - 1];
+      const toolResult = { type: "tool_result", tool_use_id: m.toolCallId ?? "", content: m.content };
+      if (
+        previous &&
+        typeof previous === "object" &&
+        (previous as { role: string }).role === "user"
+      ) {
+        (previous as { content: unknown[] }).content.push(toolResult);
+      } else {
+        wireMessages.push({ role: "user", content: [toolResult] });
+      }
+    }
+  }
+  const res = await fetchLike(`${base}/messages`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": settings.apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: settings.model,
+      max_tokens: request.maxTokens ?? 2048,
+      temperature: request.temperature ?? 0.2,
+      system: request.system,
+      messages: wireMessages,
+      tools: anthropicTools(request.tools),
+    }),
+  });
+  if (!res.ok) await readError(res);
+  const data = JSON.parse(await res.text()) as {
+    content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+  };
+  const toolCalls: NativeToolCall[] = [];
+  let content = "";
+  const fallbackIds = emptyFallbackIds(request.tools);
+  for (const block of data.content) {
+    if (block.type === "text" && block.text) content += block.text;
+    if (block.type === "tool_use") {
+      toolCalls.push({
+        id: block.id ?? "",
+        name: block.name ?? "",
+        args:
+          block.input && typeof block.input === "object"
+            ? (block.input as Record<string, unknown>)
+            : {},
+      });
+    }
+  }
+  void fallbackIds;
+  return { content, toolCalls };
 }

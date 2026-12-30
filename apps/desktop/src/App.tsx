@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
 import { createProvider } from "./core/providers";
+import { KNOWLEDGE_TEMPLATE, ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
 import { allToolDefinitions } from "./core/tools";
 import {
   addMessage,
@@ -39,6 +40,8 @@ interface UiMessage {
 function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [knowledge, setKnowledge] = useState("");
   const [conversations, setConversations] = useState<StoredConversation[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
@@ -58,6 +61,13 @@ function App() {
         setConversations(await listConversations(db));
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
+      }
+      try {
+        const fs = new TauriFsPort();
+        await ensureKnowledgeTemplate(fs);
+        setKnowledge(await loadKnowledge(fs));
+      } catch {
+        /* knowledge is optional */
       }
     })();
   }, []);
@@ -146,6 +156,7 @@ function App() {
           maxSteps: settings.maxSteps,
           customTools: settings.customTools,
           shellEnabled: settings.shellEnabled,
+          knowledge,
           callbacks: {
             onStep: (s) => setLiveSteps((prev) => [...prev, s]),
             onDelta: (t) => setLiveDraft((prev) => prev + t),
@@ -228,6 +239,9 @@ function App() {
           ))}
         </ul>
         <div className="sidebar-footer">
+          <button className="btn" onClick={() => setKnowledgeOpen(true)}>
+            📘 Knowledge
+          </button>
           <button className="btn" onClick={() => setSettingsOpen(true)}>
             ⚙ Settings
           </button>
@@ -320,6 +334,17 @@ function App() {
         </footer>
       </main>
 
+      {knowledgeOpen && (
+        <KnowledgeModal
+          value={knowledge}
+          onClose={() => setKnowledgeOpen(false)}
+          onSave={async (value) => {
+            await new TauriFsPort().write("knowledge.md", value);
+            setKnowledge(value);
+            setKnowledgeOpen(false);
+          }}
+        />
+      )}
       {settingsOpen && (
         <SettingsModal
           settings={settings}
@@ -373,6 +398,46 @@ function MessageBubble({
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function KnowledgeModal({
+  value,
+  onClose,
+  onSave,
+}: {
+  value: string;
+  onClose: () => void;
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal knowledge-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Company knowledge</h2>
+        <p className="muted small">
+          The assistant reads this before every response. Keep it short and factual —
+          your role, company facts, report preferences, standing instructions.
+        </p>
+        <textarea
+          className="knowledge-textarea"
+          value={draft}
+          onChange={(e) => setDraft(e.currentTarget.value)}
+          rows={16}
+        />
+        <div className="modal-actions">
+          <button className="btn" onClick={() => setDraft(KNOWLEDGE_TEMPLATE)}>
+            Reset template
+          </button>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => onSave(draft)}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function CustomToolsEditor({

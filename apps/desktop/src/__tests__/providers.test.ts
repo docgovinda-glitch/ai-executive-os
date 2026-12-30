@@ -100,3 +100,115 @@ describe("providers", () => {
     expect(createProvider({ ...settings, provider: "ollama" }, f)).toBeInstanceOf(OllamaProvider);
   });
 });
+
+describe("native tool calling wire formats", () => {
+  it("OpenAI sends native tools and parses tool_calls", async () => {
+    const f = recordingFetch(200, null);
+    const fNative = Object.assign(async () => {
+      f("", undefined);
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "call_9",
+                      function: { name: "fs_read", arguments: '{"path":"a.md"}' },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+      };
+    }, {}) as unknown as FetchLike;
+    void f;
+    const p = new OpenAIProvider(settings, fNative);
+    const result = await p.completeNative!({
+      system: "sys",
+      tools: request.tools,
+      messages: [{ role: "user", content: "read a file" }],
+    });
+    expect(result.toolCalls).toEqual([{ id: "call_9", name: "fs_read", args: { path: "a.md" } }]);
+    expect(result.content).toBe("");
+  });
+
+  it("OpenAI maps native history to tool messages", async () => {
+    const f = recordingFetch(200, null);
+    let captured: Record<string, unknown> | undefined;
+    const fNative = Object.assign(
+      async (url: string, init?: { body?: string }) => {
+        captured = { url, body: init?.body ? JSON.parse(init.body) : null };
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ choices: [{ message: { content: "done", tool_calls: [] } }] }),
+        };
+      },
+      {}
+    ) as unknown as FetchLike;
+    void f;
+    const p = new OpenAIProvider(settings, fNative);
+    await p.completeNative!({
+      system: "s",
+      tools: [],
+      messages: [
+        { role: "user", content: "go" },
+        { role: "assistant", content: "thinking", toolCalls: [{ id: "c1", name: "datetime", args: {} }] },
+        { role: "tool", content: "2026", toolCallId: "c1" },
+      ],
+    });
+    const body = captured!.body as { messages: { role: string; tool_call_id?: string; tool_calls?: unknown[] }[] };
+    const roles = body.messages.map((m) => m.role);
+    expect(roles).toEqual(["system", "user", "assistant", "tool"]);
+    expect(body.messages[2].tool_calls).toHaveLength(1);
+    expect(body.messages[3].tool_call_id).toBe("c1");
+  });
+
+  it("Anthropic parses tool_use blocks and merges tool results", async () => {
+    let captured: Record<string, unknown> | undefined;
+    const fNative = Object.assign(
+      async (_url: string, init?: { body?: string }) => {
+        captured = init?.body ? JSON.parse(init.body) : null;
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              content: [
+                { type: "text", text: "Checking." },
+                { type: "tool_use", id: "tu1", name: "fs_read", input: { path: "x.md" } },
+              ],
+            }),
+        };
+      },
+      {}
+    ) as unknown as FetchLike;
+    const p = new AnthropicProvider(settings, fNative);
+    const result = await p.completeNative!({
+      system: "s",
+      tools: request.tools,
+      messages: [
+        { role: "user", content: "go" },
+        { role: "assistant", content: "checking", toolCalls: [{ id: "tu0", name: "datetime", args: {} }] },
+        { role: "tool", content: "noon", toolCallId: "tu0" },
+      ],
+    });
+    expect(result.content).toBe("Checking.");
+    expect(result.toolCalls).toEqual([{ id: "tu1", name: "fs_read", args: { path: "x.md" } }]);
+    const body = captured as unknown as { tools: { name: string; input_schema: unknown }[]; messages: { role: string; content: unknown[] }[] };
+    expect(body.tools[0].name).toBe("t");
+    expect(body.tools[0].input_schema).toBeDefined();
+    expect(body.messages[0].role).toBe("user");
+    expect(body.messages[1].role).toBe("assistant");
+    expect(body.messages[2].role).toBe("user");
+    expect(
+      (body.messages[2].content as { type: string }[]).some((b) => b.type === "tool_result")
+    ).toBe(true);
+  });
+});
