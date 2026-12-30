@@ -1,3 +1,4 @@
+use enigo::{Keyboard, Mouse};
 use std::fs;
 use std::path::Path;
 
