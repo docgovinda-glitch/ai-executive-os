@@ -16,6 +16,8 @@ Working MVP desktop app (Tauri 2 + React 19 + Rust):
 - **Company knowledge base**: persistent knowledge file the assistant reads before every response (role, company facts, preferences, standing instructions)
 - **Conversation distillation**: extract durable knowledge from any chat into the knowledge base with review-before-save and duplicate skipping
 - **Settings backup**: export/import settings as JSON for device migration
+- **Drag-and-drop attachments**: drop files onto the chat; they are saved into the workspace `uploads/` folder (binary files via base64) and the agent is told where to find them
+- **Release pipeline**: pushing a `v*` tag builds installers for macOS (ARM + Intel), Linux (deb/AppImage), and Windows (msi/exe) via GitHub Actions
 - **Transient-error retry**: provider calls retry once on network errors, 429, and 5xx
 - **Native function calling**: OpenAI and Anthropic use their native tool-calling APIs (more reliable); the JSON protocol remains the fallback for local models
 - **Conversation export**: save any chat as Markdown into the workspace

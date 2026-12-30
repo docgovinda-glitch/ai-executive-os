@@ -7,6 +7,18 @@ use std::path::PathBuf;
 use tauri::Manager;
 
 #[tauri::command]
+fn fs_write_base64(app: tauri::AppHandle, path: &str, base64_data: &str) -> Result<(), String> {
+    let root = workspace_path(&app).map_err(|e| e.to_string())?;
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, base64_data)
+        .map_err(|e| e.to_string())?;
+    let target = fs_scope::resolve_in_scope(&root, path).map_err(|e| e.to_string())?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(target, bytes).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn sh_run(app: tauri::AppHandle, command: &str, timeout_secs: Option<u64>) -> Result<shell::ShellOutput, String> {
     let root = workspace_path(&app).map_err(|e| e.to_string())?;
     shell::run_in_dir(&root, command, timeout_secs.unwrap_or(30)).map_err(|e| e.to_string())
@@ -96,6 +108,7 @@ pub fn run() {
             fs_read,
             fs_write,
             fs_search,
+            fs_write_base64,
             sh_run,
             screen_capture,
             mouse_click,

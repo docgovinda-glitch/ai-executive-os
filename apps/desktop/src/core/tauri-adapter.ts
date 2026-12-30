@@ -88,6 +88,9 @@ export class TauriFsPort implements FsPort {
   async write(path: string, contents: string) {
     await invoke<void>("fs_write", { path, contents });
   }
+  async writeBase64(path: string, base64Data: string) {
+    await invoke<void>("fs_write_base64", { path, base64Data });
+  }
   async search(path: string, query: string) {
     return invoke<string[]>("fs_search", { path, query });
   }

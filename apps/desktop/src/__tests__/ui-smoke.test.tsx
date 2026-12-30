@@ -131,3 +131,20 @@ describe("App UI smoke", () => {
 function textaext_value(el: HTMLTextAreaElement): string {
   return el.value;
 }
+
+describe("file drop", () => {
+  it("saves dropped files to uploads and prefills the composer", async () => {
+    const root = await renderApp();
+    const chat = root.querySelector(".chat") as HTMLElement;
+    const file = new File(["hello world"], "notes.txt", { type: "text/plain" });
+    const dropEvent = new Event("drop", { bubbles: true }) as DragEvent;
+    Object.defineProperty(dropEvent, "dataTransfer", {
+      value: { files: [file] },
+    });
+    await act(async () => {
+      chat.dispatchEvent(dropEvent);
+    });
+    const textarea = root.querySelector(".composer textarea") as HTMLTextAreaElement;
+    expect(textarea.value).toContain("uploads/notes.txt");
+  });
+});

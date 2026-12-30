@@ -116,6 +116,45 @@ function App() {
     setMessages(ui);
   }, []);
 
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer.files).slice(0, 8);
+      if (files.length === 0 || busy) return;
+      const fs = new TauriFsPort();
+      const saved: string[] = [];
+      for (const file of files) {
+        const safe = file.name.replace(/[^\w.@ -]/g, "_").slice(0, 120) || "file";
+        const target = `uploads/${safe}`;
+        try {
+          if (file.size <= 4 * 1024 * 1024 && file.type.startsWith("text/")) {
+            await fs.write(target, await file.text());
+          } else {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            let binary = "";
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+            }
+            const b64 = btoa(binary);
+            await fs.writeBase64(target, b64);
+          }
+          saved.push(target);
+        } catch (err) {
+          setError(`Could not save ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (saved.length > 0) {
+        setInput((prev) =>
+          prev
+            ? `${prev}\n\nI've uploaded: ${saved.join(", ")}.`
+            : `I've uploaded: ${saved.join(", ")}.`
+        );
+      }
+    },
+    [busy]
+  );
+
   const newConversation = useCallback(() => {
     setCurrentId(null);
     setMessages([]);
@@ -316,7 +355,13 @@ function App() {
         </div>
       </aside>
 
-      <main className="chat">
+      <main
+        className="chat"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          void handleDrop(e);
+        }}
+      >
         <header className="chat-header">
           <span>
             {settings.provider} · {settings.model || "(no model)"}
