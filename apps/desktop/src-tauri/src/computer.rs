@@ -49,7 +49,7 @@ pub fn capture_screen(workspace_dir: &Path, name: &str) -> Result<CaptureResult,
 pub fn mouse_move(x: i32, y: i32) -> Result<(), ComputerError> {
     let mut enigo = make_enigo()?;
     enigo
-        .mouse_move_to(x, y)
+        .move_mouse(x, y, enigo::Coordinate::Abs)
         .map_err(|e| ComputerError::Input(e.to_string()))
 }
 
@@ -57,14 +57,14 @@ pub fn mouse_click(x: i32, y: i32, button: &str, double: bool) -> Result<(), Com
     let mut enigo = make_enigo()?;
     if x >= 0 && y >= 0 {
         enigo
-            .mouse_move_to(x, y)
+            .move_mouse(x, y, enigo::Coordinate::Abs)
             .map_err(|e| ComputerError::Input(e.to_string()))?;
     }
     let button = parse_button(button)?;
     let clicks = if double { 2 } else { 1 };
     for _ in 0..clicks {
         enigo
-            .mouse_click(button)
+            .button(button, enigo::Direction::Click)
             .map_err(|e| ComputerError::Input(e.to_string()))?;
     }
     Ok(())
@@ -73,7 +73,7 @@ pub fn mouse_click(x: i32, y: i32, button: &str, double: bool) -> Result<(), Com
 pub fn scroll(amount_y: i32) -> Result<(), ComputerError> {
     let mut enigo = make_enigo()?;
     enigo
-        .mouse_scroll_y(amount_y)
+        .scroll(amount_y, enigo::Axis::Vertical)
         .map_err(|e| ComputerError::Input(e.to_string()))?;
     Ok(())
 }
@@ -81,7 +81,7 @@ pub fn scroll(amount_y: i32) -> Result<(), ComputerError> {
 pub fn type_text(text: &str) -> Result<(), ComputerError> {
     let mut enigo = make_enigo()?;
     enigo
-        .key_sequence(text)
+        .text(text)
         .map_err(|e| ComputerError::Input(e.to_string()))
 }
 
@@ -89,7 +89,7 @@ pub fn press_key(key: &str) -> Result<(), ComputerError> {
     let key_binding = parse_key(key)?;
     let mut enigo = make_enigo()?;
     enigo
-        .key_click(key_binding)
+        .key(key_binding, enigo::Direction::Click)
         .map_err(|e| ComputerError::Input(e.to_string()))
 }
 
@@ -138,7 +138,7 @@ fn parse_key(name: &str) -> Result<enigo::Key, ComputerError> {
         "f11" => enigo::Key::F11,
         "f12" => enigo::Key::F12,
         single if single.len() == 1 => {
-            return Ok(enigo::Key::Layout(single.chars().next().unwrap()));
+            return Ok(enigo::Key::Unicode(single.chars().next().unwrap()));
         }
         other => return Err(ComputerError::UnknownKey(other.to_string())),
     };
