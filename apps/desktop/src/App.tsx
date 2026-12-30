@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { runAgent, type AgentStep } from "./core/agent";
 import { createProvider } from "./core/providers";
 import { KNOWLEDGE_TEMPLATE, ensureKnowledgeTemplate, loadKnowledge } from "./core/knowledge";
+import {
+  DISTILL_SYSTEM_PROMPT,
+  distillMessages,
+  mergeKnowledge,
+  parseSettings,
+  settingsToJson,
+} from "./core/distill";
 import { allToolDefinitions } from "./core/tools";
 import {
   addMessage,
@@ -56,6 +63,7 @@ function App() {
     args: Record<string, unknown>;
     resolve: (ok: boolean) => void;
   } | null>(null);
+  const [distillDraft, setDistillDraft] = useState<string | null>(null);
   const stopRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -202,6 +210,46 @@ function App() {
     settings.computerControlEnabled
   ).length;
 
+  const distillConversation = useCallback(async () => {
+    if (currentId === null || busy) return;
+    setBusy(true);
+    stopRef.current = false;
+    setError(null);
+    setLiveDraft("");
+    try {
+      const db = new SqlitePort(await getDb());
+      const rows = await getMessages(db, currentId);
+      const conversation = rows
+        .filter((r) => r.role === "user" || r.role === "assistant")
+        .map((r) => ({
+          role: r.role === "user" ? ("user" as const) : ("assistant" as const),
+          content: r.content,
+        }));
+      if (conversation.length === 0) return;
+      const provider = createProvider(settings, providerFetch);
+      const distilled = await provider.complete({
+        system: DISTILL_SYSTEM_PROMPT,
+        tools: [],
+        messages: distillMessages(conversation),
+      });
+      setDistillDraft(distilled.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [currentId, busy, settings]);
+
+  const saveDistilled = useCallback(async () => {
+    if (distillDraft === null) return;
+    const merged = mergeKnowledge(knowledge, distillDraft);
+    if (merged !== knowledge) {
+      await new TauriFsPort().write("knowledge.md", merged);
+      setKnowledge(merged);
+    }
+    setDistillDraft(null);
+  }, [distillDraft, knowledge]);
+
   const confirmAction = useCallback((tool: string, args: Record<string, unknown>) => {
     return new Promise<boolean>((resolve) => {
       setPendingAction({ tool, args, resolve });
@@ -283,6 +331,14 @@ function App() {
             >
               ⬇ Export
             </button>
+            <button
+              className="btn small-btn"
+              disabled={currentId === null || busy}
+              onClick={distillConversation}
+              title="Extract durable knowledge from this conversation into the knowledge base"
+            >
+              ✨ Distill
+            </button>
           </span>
         </header>
 
@@ -354,6 +410,26 @@ function App() {
         </footer>
       </main>
 
+      {distillDraft !== null && (
+        <div className="modal-backdrop" onClick={() => setDistillDraft(null)}>
+          <div className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Add to knowledge base?</h2>
+            <p className="muted small">
+              The assistant extracted these durable points from this conversation.
+              Review, then save (duplicates are skipped).
+            </p>
+            <pre className="confirm-detail">{distillDraft || "(nothing worth remembering)"}</pre>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setDistillDraft(null)}>
+                Discard
+              </button>
+              <button className="btn primary" onClick={saveDistilled}>
+                Save to knowledge
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {pendingAction && (
         <div className="modal-backdrop">
           <div className="modal confirm-modal">
@@ -670,6 +746,36 @@ function SettingsModal({
         <p className="muted small">
           Settings and keys are stored locally on this device only.
         </p>
+        <div className="custom-tools-header">
+          <strong>Backup</strong>
+          <div className="modal-actions" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn small-btn"
+              onClick={() => {
+                void navigator.clipboard?.writeText(settingsToJson(draft));
+              }}
+            >
+              Copy JSON
+            </button>
+            <label className="btn small-btn" style={{ position: "relative" }}>
+              Import JSON
+              <input
+                type="file"
+                accept="application/json"
+                style={{ position: "absolute", inset: 0, opacity: 0 }}
+                onChange={async (e) => {
+                  const file = e.currentTarget.files?.[0];
+                  if (!file) return;
+                  const parsed = parseSettings(await file.text());
+                  if (parsed) setDraft(parsed);
+                  else alert("Invalid settings file");
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          </div>
+        </div>
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
             Cancel

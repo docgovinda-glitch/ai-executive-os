@@ -275,3 +275,47 @@ describe("vision wire formats", () => {
     });
   });
 });
+
+describe("withRetry", () => {
+  it("retries 5xx once and succeeds", async () => {
+    const { withRetry } = await import("../core/providers");
+    let calls = 0;
+    const f: FetchLike = async () => {
+      calls++;
+      if (calls === 1) return { ok: false, status: 503, text: async () => "" };
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ choices: [{ message: { content: "back" } }] }),
+      };
+    };
+    const p = new OpenAIProvider(settings, withRetry(f));
+    const out = await p.complete(request);
+    expect(out).toBe("back");
+    expect(calls).toBe(2);
+  });
+
+  it("fails fast on deterministic 4xx", async () => {
+    const { withRetry } = await import("../core/providers");
+    let calls = 0;
+    const f: FetchLike = async () => {
+      calls++;
+      return { ok: false, status: 401, text: async () => "unauthorized" };
+    };
+    const p = new OpenAIProvider(settings, withRetry(f));
+    await expect(p.complete(request)).rejects.toThrow(/401/);
+    expect(calls).toBe(1);
+  });
+
+  it("retries network errors then gives up with the last error", async () => {
+    const { withRetry } = await import("../core/providers");
+    let calls = 0;
+    const f: FetchLike = async () => {
+      calls++;
+      throw new Error("connection reset");
+    };
+    const wrapped = withRetry(f);
+    await expect(wrapped("https://x.test")).rejects.toThrow("connection reset");
+    expect(calls).toBe(3);
+  });
+});

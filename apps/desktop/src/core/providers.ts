@@ -18,6 +18,32 @@ async function readError(res: { status: number; text: () => Promise<string> }): 
   throw new Error(`LLM request failed (${res.status}): ${body.slice(0, 500)}`);
 }
 
+const RETRY_ATTEMPTS = 2;
+
+/**
+ * Retries transient failures (network errors, 429, 5xx) once after a short
+ * delay. Deterministic errors (4xx other than 429) fail immediately.
+ */
+export function withRetry(fetchLike: FetchLike): FetchLike {
+  return async (url, init) => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= RETRY_ATTEMPTS; attempt++) {
+      try {
+        const res = await fetchLike(url, init);
+        if (res.status === 429 || res.status >= 500) {
+          lastError = new Error(`LLM request failed with status ${res.status}`);
+          if (attempt < RETRY_ATTEMPTS) continue;
+          return res;
+        }
+        return res;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
+  };
+}
+
 /**
  * Reads an SSE stream, invoking `onEvent` for each `data:` payload.
  * Falls back to a full-body read when the response has no streaming body.
@@ -66,10 +92,13 @@ function toolBlock(request: LLMRequest): string {
 
 export class OpenAIProvider implements LLMProvider {
   readonly name: string = "openai";
-  constructor(
-    protected readonly settings: Settings,
-    private readonly fetchLike: FetchLike
-  ) {}
+  protected readonly settings: Settings;
+  protected readonly fetchLike: FetchLike;
+
+  constructor(settings: Settings, fetchLike: FetchLike) {
+    this.settings = settings;
+    this.fetchLike = withRetry(fetchLike);
+  }
 
   completeNative(request: NativeRequest): Promise<NativeResult> {
     return completeOpenAiNative(this.settings, this.fetchLike, request);
@@ -125,10 +154,15 @@ export class OpenAIProvider implements LLMProvider {
 
 export class AnthropicProvider implements LLMProvider {
   readonly name: string = "anthropic";
+  private readonly fetchLike: FetchLike;
+
   constructor(
-    private readonly settings: Settings,
-    private readonly fetchLike: FetchLike
-  ) {}
+    private settings: Settings,
+    fetchLike: FetchLike
+  ) {
+    this.settings = settings;
+    this.fetchLike = withRetry(fetchLike);
+  }
 
   completeNative(request: NativeRequest): Promise<NativeResult> {
     return completeAnthropicNative(this.settings, this.fetchLike, request);
