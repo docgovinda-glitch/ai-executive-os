@@ -17,8 +17,13 @@ import { DEFAULT_SETTINGS, type Settings } from "./types";
  * CORS restrictions) and preserves the response body for SSE streaming.
  */
 export class TauriComputerPort implements ComputerPort {
-  async captureScreen(name: string) {
-    return invoke<{ path: string; width: number; height: number }>("screen_capture", { name });
+  async captureScreen(name: string): Promise<{
+    path: string;
+    width: number;
+    height: number;
+    base64: string;
+  }> {
+    return invoke("screen_capture", { name });
   }
   async mouseClick(x: number, y: number, button: string, double: boolean) {
     await invoke<void>("mouse_click", { x, y, button, double });

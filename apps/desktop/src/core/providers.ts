@@ -265,6 +265,18 @@ export async function completeOpenAiNative(
       if (m.role === "tool") {
         return { role: "tool", tool_call_id: m.toolCallId ?? "", content: m.content };
       }
+      if (m.images?.length) {
+        return {
+          role: "user",
+          content: [
+            { type: "text", text: m.content },
+            ...m.images.map((img) => ({
+              type: "image_url",
+              image_url: { url: `data:${img.mediaType};base64,${img.base64}` },
+            })),
+          ],
+        };
+      }
       return { role: "user", content: m.content };
     }),
   ];
@@ -312,7 +324,15 @@ export async function completeAnthropicNative(
   const wireMessages: unknown[] = [];
   for (const m of request.messages) {
     if (m.role === "user") {
-      wireMessages.push({ role: "user", content: [{ type: "text", text: m.content }] });
+      const blocks: unknown[] = [];
+      for (const img of m.images ?? []) {
+        blocks.push({
+          type: "image",
+          source: { type: "base64", media_type: img.mediaType, data: img.base64 },
+        });
+      }
+      blocks.push({ type: "text", text: m.content });
+      wireMessages.push({ role: "user", content: blocks });
     } else if (m.role === "assistant") {
       const blocks: unknown[] = [];
       if (m.content) blocks.push({ type: "text", text: m.content });

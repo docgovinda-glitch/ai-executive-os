@@ -11,9 +11,15 @@ export interface ToolDefinition {
   parameters: Record<string, unknown>;
 }
 
+export interface ImageData {
+  base64: string;
+  mediaType: string;
+}
+
 export interface ToolResult {
   ok: boolean;
   output: string;
+  image?: ImageData;
 }
 
 export interface LLMRequest {
@@ -41,6 +47,7 @@ export interface NativeChatMessage {
   content: string;
   toolCalls?: NativeToolCall[];
   toolCallId?: string;
+  images?: ImageData[];
 }
 
 export interface NativeRequest {
@@ -139,7 +146,12 @@ export interface ShellPort {
 export type Clock = () => string;
 
 export interface ComputerPort {
-  captureScreen(name: string): Promise<{ path: string; width: number; height: number }>;
+  captureScreen(name: string): Promise<{
+    path: string;
+    width: number;
+    height: number;
+    base64: string;
+  }>;
   mouseClick(x: number, y: number, button: string, double: boolean): Promise<void>;
   mouseMove(x: number, y: number): Promise<void>;
   scroll(amountY: number): Promise<void>;

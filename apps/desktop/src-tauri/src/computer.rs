@@ -19,6 +19,8 @@ pub struct CaptureResult {
     pub path: String,
     pub width: u32,
     pub height: u32,
+    #[serde(rename = "base64")]
+    pub base64_data: String,
 }
 
 /// Captures the primary monitor and writes a PNG under `workspace_dir/screenshots/`.
@@ -39,11 +41,14 @@ pub fn capture_screen(workspace_dir: &Path, name: &str) -> Result<CaptureResult,
     image
         .save(&path)
         .map_err(|e| ComputerError::Capture(e.to_string()))?;
+    let file_bytes = fs::read(&path)?;
+    let base64_data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &file_bytes);
 
     Ok(CaptureResult {
         path: path.to_string_lossy().to_string(),
         width: image.width(),
         height: image.height(),
+        base64_data,
     })
 }
 

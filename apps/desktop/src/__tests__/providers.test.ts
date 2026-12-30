@@ -213,3 +213,65 @@ describe("native tool calling wire formats", () => {
     ).toBe(true);
   });
 });
+
+describe("vision wire formats", () => {
+  it("OpenAI serializes image messages as image_url blocks", async () => {
+    let captured: Record<string, unknown> | undefined;
+    const f = Object.assign(
+      async (_url: string, init?: { body?: string }) => {
+        captured = init?.body ? JSON.parse(init.body) : null;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ choices: [{ message: { content: "seen", tool_calls: [] } }] }),
+        };
+      },
+      {}
+    ) as unknown as FetchLike;
+    const p = new OpenAIProvider(settings, f);
+    await p.completeNative!({
+      system: "s",
+      tools: [],
+      messages: [
+        { role: "user", content: "look", images: [{ base64: "QUJD", mediaType: "image/png" }] },
+      ],
+    });
+    const msgs = (captured as { messages: { content: unknown }[] }).messages;
+    const msg = msgs[1];
+    const content = msg.content as { type: string; image_url?: { url: string } }[];
+    expect(content[0]).toEqual({ type: "text", text: "look" });
+    expect(content[1].type).toBe("image_url");
+    expect(content[1].image_url?.url).toBe("data:image/png;base64,QUJD");
+  });
+
+  it("Anthropic serializes image messages as base64 source blocks", async () => {
+    let captured: Record<string, unknown> | undefined;
+    const f = Object.assign(
+      async (_url: string, init?: { body?: string }) => {
+        captured = init?.body ? JSON.parse(init.body) : null;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ content: [{ type: "text", text: "seen" }] }),
+        };
+      },
+      {}
+    ) as unknown as FetchLike;
+    const p = new AnthropicProvider(settings, f);
+    await p.completeNative!({
+      system: "s",
+      tools: [],
+      messages: [
+        { role: "user", content: "look", images: [{ base64: "QUJD", mediaType: "image/png" }] },
+      ],
+    });
+    const msg = (captured as { messages: { content: unknown[] }[] }).messages[0];
+    const content = msg.content as { type: string; source?: { type: string; media_type: string; data: string } }[];
+    expect(content[0].type).toBe("image");
+    expect(content[0].source).toEqual({
+      type: "base64",
+      media_type: "image/png",
+      data: "QUJD",
+    });
+  });
+});

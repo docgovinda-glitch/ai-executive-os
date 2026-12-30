@@ -27,6 +27,7 @@ dependencies = [
 name = "ai-executive-os"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "enigo",
  "serde",
  "serde_json",

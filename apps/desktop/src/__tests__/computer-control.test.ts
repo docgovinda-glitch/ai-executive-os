@@ -34,7 +34,12 @@ function ports(overrides: Partial<ToolPorts> = {}): ToolPorts {
 }
 
 const computer = {
-  captureScreen: vi.fn(async () => ({ path: "/tmp/shot.png", width: 1920, height: 1080 })),
+  captureScreen: vi.fn(async () => ({
+    path: "/tmp/shot.png",
+    width: 1920,
+    height: 1080,
+    base64: "aW1hZ2VkYXRh",
+  })),
   mouseClick: vi.fn(async () => {}),
   mouseMove: vi.fn(async () => {}),
   scroll: vi.fn(async () => {}),
@@ -106,5 +111,17 @@ describe("computer control approval gate", () => {
     expect(computer.pressKey).toHaveBeenCalledWith("enter");
     await executeTool("scroll", { amount_y: -3 }, ports({ computer, ...ok }));
     expect(computer.scroll).toHaveBeenCalledWith(-3);
+  });
+});
+
+describe("vision flow", () => {
+  it("screen_capture returns the image for the model", async () => {
+    const r = await executeTool(
+      "screen_capture",
+      { name: "board" },
+      ports({ computer, confirm: async () => true })
+    );
+    expect(r.image).toEqual({ base64: "aW1hZ2VkYXRh", mediaType: "image/png" });
+    expect(r.output).toContain("attached");
   });
 });

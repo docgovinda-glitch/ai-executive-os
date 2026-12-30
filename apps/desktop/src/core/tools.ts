@@ -296,7 +296,8 @@ export async function executeTool(
           const shot = await ports.computer.captureScreen(str(args.name, "shot"));
           return {
             ok: true,
-            output: `Screenshot saved to ${shot.path} (${shot.width}x${shot.height}).`,
+            output: `Screenshot captured (${shot.width}x${shot.height}), saved to ${shot.path}. The image is attached to this message; analyze it to decide your next action.`,
+            image: { base64: shot.base64, mediaType: "image/png" },
           };
         }
         case "mouse_click":

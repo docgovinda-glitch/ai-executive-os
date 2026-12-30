@@ -34,6 +34,7 @@ export const SYSTEM_PROMPT = [
   "Use the datetime tool before reasoning about dates or scheduling.",
   "For research, use web_search first, then http_fetch to read the most promising result in full.",
   "Use the shell tool for calculations, data processing, or anything the file tools cannot do.",
+  "If the screen_capture tool is available, use it to see the current screen; screenshots are attached as images you can analyze, and you can then use mouse and keyboard tools to act on what you see.",
   "Be concise, professional, and decisive. When you have the answer, set the final field.",
 ].join(" ");
 
@@ -208,6 +209,13 @@ async function runNativeAgent(
       steps.push(step);
       callbacks.onStep?.(step);
       messages.push({ role: "tool", content: observation, toolCallId: call.id });
+      if (toolResult.image) {
+        messages.push({
+          role: "user",
+          content: "Here is the screenshot from screen_capture. Look at it and continue.",
+          images: [toolResult.image],
+        });
+      }
     }
   }
 
