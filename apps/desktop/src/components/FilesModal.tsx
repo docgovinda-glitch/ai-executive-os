@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { TauriFsPort } from "../core/tauri-adapter";
+import { TauriFsPort } from "@core/runtime";
 
 export function FilesModal({ onClose }: { onClose: () => void }) {
   const [entries, setEntries] = useState<{ name: string; is_dir: boolean; size: number }[]>([]);

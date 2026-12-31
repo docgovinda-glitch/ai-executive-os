@@ -30,7 +30,7 @@ import {
   loadSettings,
   providerFetch,
   saveSettings,
-} from "./core/tauri-adapter";
+} from "@core/runtime";
 import { DEFAULT_SETTINGS } from "./core/types";
 import type {
   ChatMessage,

@@ -23,6 +23,22 @@ jobs:
       - run: pnpm --filter ai-executive-os-desktop exec tsc --noEmit
       - run: pnpm --filter ai-executive-os-desktop build
 
+  web:
+    name: Web (PWA typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ai-executive-os-web typecheck
+      - run: pnpm --filter ai-executive-os-web build
+
   training-scripts:
     name: Model training pipeline
     runs-on: ubuntu-latest
@@ -31,8 +47,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m py_compile model-training/train.py
-      - name: Generate dataset and validate JSONL
+      - run: python -m py_compile model-training/train.py      - name: Generate dataset and validate JSONL
         run: |
           cd apps/desktop
           npx tsx ../../model-training/generate.ts --count 100 --out ../../dataset-ci.jsonl
