@@ -1,0 +1,53 @@
+name: iOS (unsigned sideload build)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  ios:
+    name: Build unsigned iOS app
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Generate Xcode project
+        run: pnpm --filter ai-executive-os-desktop exec tauri ios init
+      - name: Build unsigned app
+        working-directory: apps/desktop/src-tauri/gen/apple
+        run: |
+          PROJ=$(ls -d *.xcodeproj | head -1)
+          SCHEME=$(xcodebuild -project "$PROJ" -list -json | jq -r '.project.schemes[] | select(endswith("_iOS"))' | head -1)
+          echo "Project: $PROJ  Scheme: $SCHEME"
+          xcodebuild -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            build
+      - name: Package .ipa
+        working-directory: apps/desktop/src-tauri/gen/apple
+        run: |
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          echo "App bundle: $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry AI-ExecutiveOS-ios-unsigned.ipa Payload
+          ls -la AI-ExecutiveOS-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-ExecutiveOS-ios-unsigned
+          path: apps/desktop/src-tauri/gen/apple/AI-ExecutiveOS-ios-unsigned.ipa
+          retention-days: 30
