@@ -47,6 +47,7 @@ import "./App.css";
 
 function App() {
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [knowledge, setKnowledge] = useState("");
@@ -414,10 +415,16 @@ function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className={`sidebar${sidebarOpen ? " open" : ""}`}>
         <div className="sidebar-header">
           <h1>AI Executive OS</h1>
-          <button className="btn primary" onClick={newConversation}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              newConversation();
+              setSidebarOpen(false);
+            }}
+          >
             + New chat
           </button>
           <form
@@ -463,6 +470,7 @@ function App() {
                   void openConversation(hit.conversation_id);
                   setSearchResults(null);
                   setSearchQuery("");
+                  setSidebarOpen(false);
                 }}
               >
                 <span className="search-hit-title">{hit.title}</span>
@@ -476,7 +484,10 @@ function App() {
             <li
               key={c.id}
               className={c.id === currentId ? "active" : ""}
-              onClick={() => c.id && openConversation(c.id)}
+              onClick={() => {
+                if (c.id) openConversation(c.id);
+                setSidebarOpen(false);
+              }}
             >
               <span className="conv-title">{c.title}</span>
               <button
@@ -507,6 +518,13 @@ function App() {
           </button>
         </div>
       </aside>
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       <main
         className="chat"
@@ -516,6 +534,13 @@ function App() {
         }}
       >
         <header className="chat-header">
+          <button
+            className="btn icon menu-btn"
+            aria-label="Open menu"
+            onClick={() => setSidebarOpen(true)}
+          >
+            ☰
+          </button>
           <span>
             {settings.provider} · {settings.model || "(no model)"}
           </span>
