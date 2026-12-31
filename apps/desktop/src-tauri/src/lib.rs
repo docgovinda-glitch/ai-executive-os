@@ -39,6 +39,12 @@ fn sh_run(app: tauri::AppHandle, command: &str, timeout_secs: Option<u64>) -> Re
     shell::run_in_dir(&root, command, timeout_secs.unwrap_or(30)).map_err(|e| e.to_string())
 }
 
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn sh_run(_app: tauri::AppHandle, _command: &str, _timeout_secs: Option<u64>) -> Result<shell::ShellOutput, String> {
+    Err("Shell commands are not available on iOS".to_string())
+}
+
 #[tauri::command]
 fn screen_capture(app: tauri::AppHandle, name: Option<&str>) -> Result<computer::CaptureResult, String> {
     let root = workspace_path(&app).map_err(|e| e.to_string())?;
@@ -69,6 +75,42 @@ fn type_text(text: &str) -> Result<(), String> {
 #[tauri::command]
 fn press_key(key: &str) -> Result<(), String> {
     computer::press_key(key).map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn screen_capture(_app: tauri::AppHandle, _name: Option<&str>) -> Result<(), String> {
+    Err("Screen capture is not available on iOS".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn mouse_click(_x: Option<i32>, _y: Option<i32>, _button: Option<&str>, _double: Option<bool>) -> Result<(), String> {
+    Err("Computer control is not available on iOS".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn mouse_move(_x: i32, _y: i32) -> Result<(), String> {
+    Err("Computer control is not available on iOS".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn scroll(_amount_y: i32) -> Result<(), String> {
+    Err("Computer control is not available on iOS".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn type_text(_text: &str) -> Result<(), String> {
+    Err("Computer control is not available on iOS".to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[tauri::command]
+fn press_key(_key: &str) -> Result<(), String> {
+    Err("Computer control is not available on iOS".to_string())
 }
 
 #[tauri::command]

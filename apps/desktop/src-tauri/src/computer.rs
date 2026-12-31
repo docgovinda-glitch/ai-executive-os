@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+
 use enigo::{Keyboard, Mouse};
 use std::fs;
 use std::path::Path;
